@@ -1,27 +1,28 @@
-{
-  "name": "@folio/scripts",
-  "version": "0.1.0",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "accounts": "tsx accounts.ts",
-    "spike": "tsx spike.ts"
-  },
-  "dependencies": {
-    "@cosmjs/proto-signing": "^0.39.0",
-    "@cosmjs/stargate": "^0.39.0",
-    "@noble/hashes": "^1.8.0",
-    "@qorechain/evm": "0.14.0",
-    "@qorechain/pqc": "0.2.3",
-    "@qorechain/qoreseal": "0.1.0",
-    "@qorechain/qoresign": "0.2.0",
-    "@qorechain/sdk": "0.14.0",
-    "@scure/base": "^2.4.0",
-    "viem": "^2.58.8"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.11",
-    "tsx": "^4.23.15",
-    "typescript": "^5.6.3"
-  }
+﻿{
+    "name":  "@folio/scripts",
+    "version":  "0.1.0",
+    "private":  true,
+    "type":  "module",
+    "scripts":  {
+                    "accounts":  "tsx accounts.ts",
+                    "spike":  "tsx spike.ts"
+                },
+    "dependencies":  {
+                         "@cosmjs/proto-signing":  "^0.39.0",
+                         "@cosmjs/stargate":  "^0.39.0",
+                         "@noble/hashes":  "^1.8.0",
+                         "@qorechain/evm":  "0.14.0",
+                         "@qorechain/pqc":  "0.2.3",
+                         "@qorechain/qoreseal":  "0.1.0",
+                         "@qorechain/qoresign":  "0.2.0",
+                         "@qorechain/sdk":  "0.14.0",
+                         "@scure/base":  "^2.4.0",
+                         "viem":  "^2.58.8"
+                     },
+    "devDependencies":  {
+                            "@types/node":  "^26.6.11",
+                            "tsx":  "^4.23.15",
+                            "typescript":  "^5.6.3",
+                            "playwright-core":  "^1.65.1"
+                        }
 }

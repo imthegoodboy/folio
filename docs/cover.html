@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet" />
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden;
+        font-family: "Manrope", system-ui, sans-serif; color: #fff; background: #000; }
+
+      /* dot grid background */
+      body::before { content: ""; position: absolute; inset: 0;
+        background-image: radial-gradient(rgba(255,255,255,.09) 1px, transparent 1px);
+        background-size: 48px 48px; }
+
+      /* ── LEFT column, absolutely placed ── */
+      .left { position: absolute; left: 120px; top: 0; width: 680px; height: 1080px;
+        display: flex; flex-direction: column; justify-content: center; gap: 34px; }
+
+      .brand { display: flex; align-items: center; gap: 18px;
+        font-size: 40px; font-weight: 800; letter-spacing: -.02em; }
+      .mark { width: 56px; height: 56px; border-radius: 13px; background: #fff;
+        flex-shrink: 0; display: grid; place-items: center; }
+      .mark svg { width: 56px; height: 56px; }
+
+      h1 { font-size: 82px; line-height: 1.0; font-weight: 800; letter-spacing: -.04em; }
+      h1 em { font-style: normal; color: #505050; }
+
+      .sub { font-size: 25px; line-height: 1.65; color: #5a5a5a; font-weight: 500; }
+
+      .chips { display: flex; flex-wrap: wrap; gap: 10px; }
+      .chip { padding: 9px 20px; border-radius: 999px; border: 1px solid #222;
+        color: #888; font-size: 19px; font-weight: 600; }
+
+      /* ── RIGHT column, absolutely placed flush top-to-bottom ── */
+      .right { position: absolute;
+        left: 900px;
+        right: 80px;
+        top: 0; bottom: 0;
+        display: flex; flex-direction: column; }
+
+      /* 3 node cards, each `flex: 1` to share remaining space */
+      .node { flex: 1; background: #0d0d0d; border: 1px solid #1e1e1e;
+        display: flex; flex-direction: column; justify-content: center;
+        padding: 36px 40px; border-radius: 0; overflow: hidden; }
+      .node:first-child { border-top-left-radius: 14px; border-top-right-radius: 14px; }
+      .node:last-of-type { border-bottom-left-radius: 14px; border-bottom-right-radius: 14px; }
+      /* add top gap to node 1 so card doesn't touch very top edge */
+      .node:first-child { padding-top: 24px; }
+      .node:last-of-type { padding-bottom: 24px; }
+      .node__label { font-size: 13px; font-weight: 700; color: #2e2e2e;
+        text-transform: uppercase; letter-spacing: .12em; margin-bottom: 10px; }
+      .node__title { font-size: 32px; font-weight: 800; color: #fff; margin-bottom: 8px; }
+      .node__body { font-size: 20px; color: #505050; line-height: 1.45; }
+
+      /* thin dividers between cards */
+      .arrow { height: 30px; display: flex; align-items: center;
+        gap: 14px; padding: 0 4px; flex-shrink: 0; }
+      .arrow__line { flex: 1; height: 1px; background: #181818; }
+      .arrow__tag { font-size: 14px; font-weight: 500; color: #282828;
+        font-family: "IBM Plex Mono", monospace; white-space: nowrap; }
+
+      /* chain bar at the very bottom */
+      .chain { height: 64px; flex-shrink: 0;
+        display: flex; align-items: center; gap: 14px;
+        background: #060606; border: 1px solid #161616; border-radius: 0 0 14px 14px;
+        padding: 0 26px; }
+      .chain__dot { width: 7px; height: 7px; border-radius: 50%;
+        background: #fff; flex-shrink: 0; }
+      .chain__text { font-size: 18px; color: #383838; white-space: nowrap; }
+      .chain__text strong { color: #666; font-weight: 700; }
+    </style>
+  </head>
+  <body>
+
+    <!-- LEFT -->
+    <div class="left">
+      <div class="brand">
+        <div class="mark">
+          <svg viewBox="0 0 56 56" fill="none">
+            <rect width="56" height="56" rx="13" fill="#000"/>
+            <path d="M16 42V14h12.5a10.5 10.5 0 0 1 0 21H16"
+              stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="29" cy="24.5" r="3" fill="#fff"/>
+          </svg>
+        </div>
+        Folio
+      </div>
+      <h1>Sell a file.<br><em>Only the buyer<br>can open it.</em></h1>
+      <div class="sub">Files encrypted in the browser with AES-256-GCM. Keys sealed to the buyer with ML-KEM-1024 + X25519. Payments in escrow on QoreChain until delivery.</div>
+      <div class="chips">
+        <span class="chip">Encrypted Apps</span>
+        <span class="chip">ML-KEM-1024</span>
+        <span class="chip">ML-DSA-87</span>
+        <span class="chip">pqcVerify on chain</span>
+        <span class="chip">Escrow</span>
+      </div>
+    </div>
+
+    <!-- RIGHT -->
+    <div class="right">
+      <div class="node">
+        <div class="node__label">Step 1 — Seller's browser</div>
+        <div class="node__title">Encrypt &amp; sign</div>
+        <div class="node__body">File split into 1 MiB chunks, AES-256-GCM. Listing signed with ML-DSA-87.</div>
+      </div>
+      <div class="arrow">
+        <div class="arrow__line"></div>
+        <div class="arrow__tag">only ciphertext uploaded</div>
+        <div class="arrow__line"></div>
+      </div>
+      <div class="node">
+        <div class="node__label">Step 2 — Buyer's browser</div>
+        <div class="node__title">Pay into escrow</div>
+        <div class="node__body">QoreX signs the purchase. Payment held in FolioMarket until delivery.</div>
+      </div>
+      <div class="arrow">
+        <div class="arrow__line"></div>
+        <div class="arrow__tag">file key sealed with ML-KEM-1024</div>
+        <div class="arrow__line"></div>
+      </div>
+      <div class="node">
+        <div class="node__label">Step 3 — Buyer's browser</div>
+        <div class="node__title">Open &amp; verify</div>
+        <div class="node__body">Key opened, commitments checked against chain, file decrypted in-browser.</div>
+      </div>
+      <div class="chain">
+        <div class="chain__dot"></div>
+        <div class="chain__text"><strong>FolioMarket</strong> on QoreChain Diana · pqcVerify checks every ML-DSA-87 signature</div>
+      </div>
+    </div>
+
+  </body>
+</html>

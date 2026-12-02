@@ -1,0 +1,8 @@
+﻿packages:
+  - contracts
+  - core
+  - web
+  - bot
+  - scripts
+allowBuilds:
+  esbuild: true

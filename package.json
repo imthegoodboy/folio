@@ -1,0 +1,13 @@
+﻿{
+  "name": "folio",
+  "private": true,
+  "type": "module",
+  "description": "Folio: sell and share files only the buyer can open. ML-KEM-1024 sealing, ML-DSA-87 signatures, escrow on QoreChain.",
+  "license": "MIT",
+  "packageManager": "pnpm@12.23.0",
+  "scripts": {
+    "build": "pnpm -r run build",
+    "test": "pnpm -r run test",
+    "typecheck": "pnpm -r run typecheck"
+  }
+}

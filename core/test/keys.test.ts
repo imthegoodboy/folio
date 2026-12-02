@@ -21,7 +21,7 @@ const market = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01";
 const buyer = generateSealKeys();
 const other = generateSealKeys();
 const recipient = "0x2222222222222222222222222222222222222222";
-const fileId = "0x" + "0a".repeat(16);
+const fileId = `0x${"0a".repeat(16)}` as const;
 const contentRoot = "0x" + "cc".repeat(32);
 
 function code(f: () => unknown): string {

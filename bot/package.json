@@ -1,0 +1,22 @@
+﻿{
+  "name": "@folio/bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Folio delivery bot: seals licences to buyers and records deliveries for a seller, from any server.",
+  "bin": { "folio-bot": "./src/cli.ts" },
+  "scripts": {
+    "start": "tsx src/cli.ts watch",
+    "once": "tsx src/cli.ts once",
+    "status": "tsx src/cli.ts status",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@folio/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^5.6.3"
+  }
+}

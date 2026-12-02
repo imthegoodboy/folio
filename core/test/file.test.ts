@@ -70,7 +70,7 @@ describe("file encryption", () => {
 
   it("reads a Blob slice by slice and keeps name and type", async () => {
     const data = randomBytes(2 * CHUNK_SIZE + 7);
-    const blob = new Blob([data], { type: "application/pdf" });
+    const blob = new Blob([data as Uint8Array<ArrayBuffer>], { type: "application/pdf" });
     const enc = await encryptFile(blob, { version: 3, includeFingerprint: true, name: "book.pdf" });
     expect(enc.manifest.type).toBe("application/pdf");
     expect(enc.manifest.name).toBe("book.pdf");

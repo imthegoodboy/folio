@@ -340,6 +340,9 @@ importers:
       '@qorechain/qoresign':
         specifier: 0.2.0
         version: 0.2.0
+      '@qorechain/qorex-wallet-mock':
+        specifier: ^0.1.0
+        version: 0.1.0(typescript@5.9.3)(zod@3.25.76)
       '@qorechain/sdk':
         specifier: 0.14.0
         version: 0.14.0(viem@2.58.8(typescript@5.9.3)(zod@3.25.76))

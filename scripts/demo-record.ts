@@ -195,24 +195,110 @@ const scenes: Record<string, (browser: Browser) => Promise<void>> = {
   },
 
   async sell(browser) {
-    // The sell page requires QoreX. Use the how-it-works page scrolled to the
-    // "Listing" and "Escrow" sections instead — it shows the full flow with real content.
-    const page = await (await ctx(browser)).newPage();
+    // Record the full sell flow: QoreX mock injects the demo seller wallet,
+    // we upload a real PDF, fill the form, and click "Encrypt and list" to
+    // show the encryption stepper running in the browser.
+    const { createQorexMock } = await import("@qorechain/qorex-wallet-mock");
+    const env = Object.fromEntries(
+      (await import("node:fs")).readFileSync(join(DEMO, "..", ".env"), "utf8")
+        .split(/\r?\n/).filter((l: string) => /^[A-Z0-9_]+=/.test(l))
+        .map((l: string) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1).trim().replace(/^"(.*)"$/, "$1")]),
+    );
+    const mock = createQorexMock({ profile: "current", mnemonic: env.FOLIO_DEMO_SELLER_MNEMONIC, autoApprove: true });
+    const c = await browser.newContext({ viewport: VIEW, deviceScaleFactor: SCALE });
+    await c.addInitScript({ content: mock.initScript() });
+    await c.addInitScript({ content: CURSOR });
+    const page = await c.newPage();
     const rec = new Recorder(page);
-    await open(page, `${BASE}/how-it-works`, "How Folio keeps");
-    // scroll to the Listing section
-    await scrollBy(page, 1800, 100);
-    await sleep(400);
+
+    // Navigate to sell page and wait for the connect gate
+    await page.goto(`${BASE}/sell`, { waitUntil: "networkidle", timeout: 90_000 });
+    await sleep(1800);
+
+    // Click "Connect QoreX"
+    const connectBtn = page.getByRole("button", { name: /connect qorex/i }).first();
+    if (await connectBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
+      await click(page, connectBtn);
+      await sleep(2000);
+    }
     await rec.start("sell");
+    await sleep(1800);
+    // Take a debug screenshot so we can see what's on screen
+    await page.screenshot({ path: join(DEMO, "out", "debug-sell.jpg") });
+
+    // Drop the PDF into the dropzone via file chooser
+    const [fileChooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.locator("input[type='file']").first().click({ force: true }),
+    ]);
+    await fileChooser.setFiles(join(DEMO, "sample.pdf"));
+    await sleep(2800);
+
+    // Clear and re-fill the auto-populated title
+    const titleInput = page.locator("input").first();
+    await click(page, titleInput, 700);
+    await titleInput.selectText();
+    await titleInput.fill("CRYSTALS-Kyber Post-Quantum Research Paper");
+    await sleep(700);
+
+    // Scroll to the Price section (visible in debug screenshot)
+    await scrollBy(page, 900, 1400);
     await sleep(2000);
-    await scrollBy(page, 2200, 1600);
-    await sleep(4000);
-    // scroll to Escrow states section
-    await scrollBy(page, 3000, 1600);
-    await sleep(4800);
-    await scrollBy(page, 3800, 1600);
-    await sleep(4000);
+
+    // Fill price — input with placeholder "0.00"
+    const priceInput = page.locator("input[placeholder='0.00']").first();
+    await click(page, priceInput, 700);
+    await priceInput.fill("5");
+    await sleep(600);
+
+    // The dispute window default is 3 days, which requires an arbiter.
+    // Fill the arbiter with the E2E buyer address (a trusted third party).
+    await scrollBy(page, 600, 1200);
+    await sleep(1200);
+    const arbiterInput = page.locator("input[placeholder*='qor1'], input[placeholder*='qor']").first();
+    if (await arbiterInput.count() > 0) {
+      await click(page, arbiterInput, 700);
+      await arbiterInput.fill("qor1at4vldylyw3g7ewv9r2622gxnvrclcft9yq98e");
+      await sleep(500);
+    }
+
+    // The "Encrypt and list" button is in the sticky Summary sidebar
+    // Scroll back to top to show the full form then Summary
+    await scrollBy(page, 0, 800);
+    await sleep(2200);
+
+    // Take a screenshot to confirm form is valid
+    await page.screenshot({ path: join(DEMO, "out", "debug-sell-ready.jpg") });
+
+    // Click "Encrypt and list" — wait for it to be enabled
+    const encryptBtn = page.getByRole("button", { name: /encrypt and list/i }).first();
+    await encryptBtn.scrollIntoViewIfNeeded();
+    await sleep(600);
+    // Wait up to 10s for the button to become enabled (validation may take a tick)
+    await page.waitForFunction(
+      () => !document.querySelector('button[type="submit"]')?.hasAttribute("disabled"),
+      { timeout: 10_000 }
+    ).catch(() => {});
+    await encryptBtn.click({ force: false, timeout: 15_000 });
+    // Record the encryption stepper running in the browser
+    await sleep(14000);
+    await page.screenshot({ path: join(DEMO, "out", "debug-sell-encrypt.jpg") });
+
+    // Scroll down to see the summary
+    await scrollBy(page, 500, 1400);
+    await sleep(2800);
+    await scrollBy(page, 1000, 1400);
+    await sleep(2400);
+
+    // Click "Encrypt and list"
+    const publishBtn = page.getByRole("button", { name: /encrypt and list/i }).first();
+    if (await publishBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
+      await click(page, publishBtn, 800);
+      // Watch the encrypt stepper run (the real encryptFile runs in the browser)
+      await sleep(8000);
+    }
     await rec.stop();
+    await c.close();
   },
 
   async explore(browser) {

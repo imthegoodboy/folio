@@ -2,7 +2,7 @@ import { lazy } from "react";
 import { createBrowserRouter, isRouteErrorResponse, useRouteError } from "react-router-dom";
 import { CrashScreen } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
-import { Home } from "./pages/Home";
+import Home from "./pages/Home";
 import { NotFound } from "./pages/NotFound";
 
 const Explore = lazy(() => import("./pages/Explore"));

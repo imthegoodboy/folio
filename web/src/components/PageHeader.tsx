@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Icon } from "./Icon";
 
 /** Set `document.title` to "<title> · Folio". */
-export function usePageTitle(title: string | undefined) {
+export function usePageTitle(title: string | null | undefined) {
   useEffect(() => {
     document.title = title ? `${title} · Folio` : "Folio: sell a file only the buyer can open";
   }, [title]);

@@ -4,7 +4,8 @@ import { ExploreFilters, type ExploreSort } from "../components/market/ExploreFi
 import { ListingGrid } from "../components/market/ListingGrid";
 import { MarketRequired } from "../components/market/MarketRequired";
 import { PageHeader, usePageTitle } from "../components/PageHeader";
-import { loading, type Remote } from "../lib/remote";
+import { loading as _loading, type Remote } from "../lib/remote";
+import { useListings } from "../hooks/useMarket";
 import type { ListingSummary } from "../types";
 
 export interface ExploreFiltersState {
@@ -74,6 +75,26 @@ export function ExploreView({ state, filters, onFilters }: ExploreViewProps) {
 export default function Explore() {
   usePageTitle("Explore");
   const [filters, setFilters] = useExploreFilters();
+  const allListings = useListings();
+
+  // client-side filter + sort from live chain data
+  const state: Remote<ListingSummary[]> = (() => {
+    if (allListings.status !== "ready") return allListings;
+    let data = allListings.data;
+    if (filters.query) {
+      const q = filters.query.toLowerCase();
+      data = data.filter((l) => l.title.toLowerCase().includes(q) || (l.category ?? "").toLowerCase().includes(q));
+    }
+    if (filters.category) data = data.filter((l) => l.category === filters.category);
+    switch (filters.sort) {
+      case "popular":    data = [...data].sort((a, b) => b.sold - a.sold); break;
+      case "price-asc":  data = [...data].sort((a, b) => (a.priceWei < b.priceWei ? -1 : 1)); break;
+      case "price-desc": data = [...data].sort((a, b) => (a.priceWei > b.priceWei ? -1 : 1)); break;
+      default: break;
+    }
+    return { status: "ready", data };
+  })();
+
   return (
     <div className="container page">
       <PageHeader
@@ -86,7 +107,7 @@ export default function Explore() {
         }
       />
       <MarketRequired what="listings">
-        <ExploreView state={loading()} filters={filters} onFilters={setFilters} />
+        <ExploreView state={state} filters={filters} onFilters={setFilters} />
       </MarketRequired>
     </div>
   );

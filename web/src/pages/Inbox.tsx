@@ -4,8 +4,10 @@ import { MarketRequired } from "../components/market/MarketRequired";
 import { ShareList } from "../components/market/ShareList";
 import { PageHeader, usePageTitle } from "../components/PageHeader";
 import { ConnectGate } from "../components/WalletButton";
-import { loading, type Remote } from "../lib/remote";
+import { type Remote } from "../lib/remote";
 import type { ShareSummary } from "../types";
+import { useSharesTo } from "../hooks/useMarket";
+import { useWallet } from "../state/wallet";
 
 export interface InboxViewProps {
   shares: Remote<ShareSummary[]>;
@@ -28,6 +30,8 @@ export function InboxView({ shares, renderActions }: InboxViewProps) {
 
 export default function Inbox() {
   usePageTitle("Inbox");
+  const { owner } = useWallet();
+  const shares = useSharesTo(owner?.address ?? null);
   return (
     <div className="container page">
       <PageHeader
@@ -41,7 +45,7 @@ export default function Inbox() {
       />
       <ConnectGate reason="Your inbox lists the files shared with your QoreX account.">
         <MarketRequired what="your inbox">
-          <InboxView shares={loading()} />
+          <InboxView shares={shares} />
         </MarketRequired>
       </ConnectGate>
     </div>

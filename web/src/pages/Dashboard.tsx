@@ -11,7 +11,7 @@ import { Skeleton } from "../components/Skeleton";
 import { Tabs } from "../components/Tabs";
 import { ConnectGate } from "../components/WalletButton";
 import { Callout } from "../components/Callout";
-import { loading, type Remote } from "../lib/remote";
+import { type Remote } from "../lib/remote";
 import type { DelivererSummary, ListingSummary, PurchaseSummary } from "../types";
 
 export interface SellerTotals {
@@ -150,6 +150,12 @@ export function DashboardView({
 
 export default function Dashboard() {
   usePageTitle("Seller dashboard");
+  const { owner } = useWallet();
+  const totals = useSellerTotals(owner?.address ?? null);
+  const sales = useSellerSales(owner?.address ?? null);
+  const listings = useSellerListings(owner?.address ?? null);
+  const deliverers = useDeliverers(owner?.address ?? null);
+  const withdrawMut = useWithdraw(null, owner?.address ?? null);
   return (
     <div className="container page">
       <PageHeader
@@ -163,9 +169,20 @@ export default function Dashboard() {
       />
       <ConnectGate reason="The dashboard shows the sales and earnings of your QoreX account.">
         <MarketRequired what="your sales">
-          <DashboardView totals={loading()} sales={loading()} listings={loading()} deliverers={loading()} />
+          <DashboardView
+            totals={totals}
+            sales={sales}
+            listings={listings}
+            deliverers={deliverers}
+            onWithdraw={owner ? () => void withdrawMut.mutateAsync(undefined) : undefined}
+            withdrawing={withdrawMut.isPending}
+          />
         </MarketRequired>
       </ConnectGate>
     </div>
   );
 }
+
+// ── wired imports ─────────────────────────────────────────────────────────────
+import { useSellerTotals, useSellerListings, useSellerSales, useDeliverers, useWithdraw } from "../hooks/useMarket";
+import { useWallet } from "../state/wallet";

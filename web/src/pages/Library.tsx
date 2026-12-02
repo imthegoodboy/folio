@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from "react";
+import { useWallet } from "../state/wallet";
+import { useBuyerPurchases } from "../hooks/useMarket";
 import { ButtonLink } from "../components/Button";
 import { MarketRequired } from "../components/market/MarketRequired";
 import { PurchaseList } from "../components/market/PurchaseList";
 import { PageHeader, usePageTitle } from "../components/PageHeader";
 import { Tabs } from "../components/Tabs";
 import { ConnectGate } from "../components/WalletButton";
-import { loading, type Remote } from "../lib/remote";
+import { loading as _loading, type Remote } from "../lib/remote";
 import type { PurchaseSummary } from "../types";
 
 type Filter = "all" | "waiting" | "ready" | "closed";
@@ -61,12 +63,14 @@ export function LibraryView({ purchases, renderActions }: LibraryViewProps) {
 
 export default function Library() {
   usePageTitle("Library");
+  const { owner } = useWallet();
+  const purchases = useBuyerPurchases(owner?.address ?? null);
   return (
     <div className="container page">
       <PageHeader title="Library" description="Files you bought. They are decrypted in this browser with your Folio key, and checked against the chain before they open." />
       <ConnectGate reason="Your library lists the purchases made by your QoreX account.">
         <MarketRequired what="your purchases">
-          <LibraryView purchases={loading()} />
+          <LibraryView purchases={purchases} />
         </MarketRequired>
       </ConnectGate>
     </div>

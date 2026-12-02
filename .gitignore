@@ -24,3 +24,6 @@ ui-shots/
 # contract agent abi-check work dir
 contracts/.abi-check/
 
+# demo video pipeline (local only)
+demo/
+

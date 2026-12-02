@@ -1,7 +1,7 @@
 /*
  * Folio design tokens. Pure black and white: greys are only for surfaces,
  * borders and secondary text. Contrast on #000: --text-2 14.6:1, --muted 8.1:1,
- * --dim 4.1:1 (icons, decoration and large text only).
+ * --dim 4.9:1 (4.6:1 on --surface; placeholders, icons and decoration).
  */
 :root {
   color-scheme: dark;
@@ -16,7 +16,7 @@
   --text: #fff;
   --text-2: #d6d6d6;
   --muted: #a1a1a1;
-  --dim: #6e6e6e;
+  --dim: #7a7a7a;
   --focus: #fff;
   --overlay: rgba(0, 0, 0, 0.74);
 

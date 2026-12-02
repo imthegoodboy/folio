@@ -14,6 +14,7 @@ import {
   keccak256,
   parseEventLogs,
   toBytes,
+  type Abi,
   type Address,
   type Hex,
 } from "viem";
@@ -519,16 +520,50 @@ describe("FolioMarket", async () => {
         assert.ok(INTENT_FIELDS[action as keyof typeof INTENT_FIELDS].length > 0);
         const f = abi.find((x) => x.type === "function" && x.name === fn);
         assert.ok(f && f.type === "function", `${fn} is in the ABI`);
+        // The deadline is unix seconds in a uint64 (core passes a bigint).
         assert.deepEqual(
           f.inputs.slice(-3).map((i) => [i.name, i.type]),
           [
             ["nonce", "uint256"],
-            ["deadline", "uint256"],
+            ["deadline", "uint64"],
             ["sig", "bytes"],
           ],
           fn,
         );
       }
+    });
+
+    it("exposes exactly the specification's state-changing functions: no admin, pause, fee or upgrade path", async () => {
+      // Widened to viem's Abi: the point is to check what the compiler emitted, not what the types say.
+      const abi: Abi = (await deploy()).abi;
+      const writes = abi
+        .filter((x) => x.type === "function" && x.stateMutability !== "view" && x.stateMutability !== "pure")
+        .map((x) => (x as { name: string }).name)
+        .sort();
+      assert.deepEqual(
+        writes,
+        [
+          "buy",
+          "cancelPurchase",
+          "confirm",
+          "createListing",
+          "deliver",
+          "dispute",
+          "linkAccount",
+          "publishVersion",
+          "refund",
+          "release",
+          "resolve",
+          "setDeliverer",
+          "share",
+          "unlinkAccount",
+          "updateListing",
+          "withdraw",
+        ].sort(),
+      );
+      const payable = abi.filter((x) => x.type === "function" && x.stateMutability === "payable").map((x) => (x as { name: string }).name);
+      assert.deepEqual(payable, ["buy"]);
+      assert.equal(abi.some((x) => x.type === "receive" || x.type === "fallback"), false);
     });
   });
 
@@ -636,16 +671,32 @@ describe("FolioMarket", async () => {
       ]);
     });
 
-    it("relinks to the same owner after an unlink, with a new proof", async () => {
+    it("unlinking is final: the key cannot come back, not even with a link proof signed before the unlink", async () => {
       const m = await fresh();
+      // A retried top-up leaves an unused link proof on chain (link transactions are public).
+      const unused = await linkProof(m, buyer, buyerKey2);
       await unlink(m, buyer, buyerKey2);
       assert.equal((await m.read.accounts([A(buyerKey2)])).active, false);
-      await link(m, buyer, buyerKey2);
-      assert.equal((await m.read.accounts([A(buyerKey2)])).active, true);
+      // Whoever holds the stolen key cannot use it to get back in...
+      await revertsWith(m.write.linkAccount([A(buyer), ...proofArgs(unused)], from(buyerKey2)), m, "AccountRevoked", [A(buyerKey2)]);
+      // ...nor with a fresh proof: the owner links a new Folio key instead.
+      const fresher = await linkProof(m, buyer, buyerKey2);
+      await revertsWith(m.write.linkAccount([A(buyer), ...proofArgs(fresher)], from(buyerKey2)), m, "AccountRevoked", [A(buyerKey2)]);
+      assert.equal(await m.read.proofUsed([keccak256(unused.signBytes)]), false);
+      await link(m, buyer, spare);
+      assert.equal(await m.read.latestAccount([A(buyer)]), A(spare));
+    });
+
+    it("linking an active key again, with a new proof, makes it the latest account", async () => {
+      const m = await fresh();
       assert.equal(await m.read.latestAccount([A(buyer)]), A(buyerKey2));
-      // Relinking an active key makes it the latest account again.
-      await link(m, buyer, buyerKey);
+      const { hash } = await link(m, buyer, buyerKey);
+      assert.deepEqual(
+        (await eventsOf(m, hash)).map((e) => e.eventName),
+        ["AccountLinked"],
+      );
       assert.equal(await m.read.latestAccount([A(buyer)]), A(buyerKey));
+      assert.equal((await m.read.accounts([A(buyerKey2)])).active, true);
     });
 
     it("refuses self links, the zero owner and owners that are Folio keys", async () => {
@@ -767,11 +818,14 @@ describe("FolioMarket", async () => {
       await revertsWith(m.write.unlinkAccount([A(buyerKey), A(buyer), ...proofArgs(used)], { account: RELAYER }), m, "AccountNotActive", [
         A(buyerKey),
       ]);
-      // Relinked, the old unlink proof cannot cut the key off again.
-      await link(m, buyer, buyerKey);
-      await revertsWith(m.write.unlinkAccount([A(buyerKey), A(buyer), ...proofArgs(used)], { account: RELAYER }), m, "ProofAlreadyUsed", [
-        keccak256(used.signBytes),
-      ]);
+      // A burnt proof is refused before its memo is even read, whatever account it is relayed for.
+      assert.equal(await m.read.proofUsed([keccak256(used.signBytes)]), true);
+      await revertsWith(
+        m.write.unlinkAccount([A(buyerKey2), A(buyer), ...proofArgs(used)], { account: RELAYER }),
+        m,
+        "ProofAlreadyUsed",
+        [keccak256(used.signBytes)],
+      );
     });
   });
 
@@ -950,6 +1004,31 @@ describe("FolioMarket", async () => {
       await revertsWith(run(P.setDeliverer(m, spare, A(bot), true)), m, "AccountNotActive", [A(spare)]);
     });
 
+    it("an unlinked Folio key delivers for no one, even when a seller allowed it (AccountRevoked, NotDeliverer)", async () => {
+      const { m, purchaseId } = await bought();
+      // The bot runs on a Folio key of its operator (buyer2), and the seller allows it.
+      await link(m, buyer2, bot);
+      await run(P.setDeliverer(m, sellerKey, A(bot), true));
+      assert.equal(await m.read.isDeliverer([A(seller), A(bot)]), true);
+      // An active key of another owner, explicitly allowed, delivers.
+      const f = { purchaseId, recipient: A(buyerKey), version: 1, envelopeHash: ENV1 };
+      const p = await P.deliver(m, bot, f);
+      // The operator cuts the bot key off: it is no deliverer anywhere, though the flag stays.
+      await unlink(m, buyer2, bot);
+      assert.equal(await m.read.deliverers([A(seller), A(bot)]), true);
+      assert.equal(await m.read.isDeliverer([A(seller), A(bot)]), false);
+      await revertsWith(p.send(), m, "NotDeliverer", [A(bot), A(seller)]);
+      // And it cannot be allowed again; revoking still works.
+      await revertsWith(run(P.setDeliverer(m, sellerKey, A(bot), true)), m, "AccountRevoked", [A(bot)]);
+      await run(P.setDeliverer(m, sellerKey, A(bot), false));
+      assert.equal(await m.read.deliverers([A(seller), A(bot)]), false);
+      // A seller key unlinked by the seller is cut off the same way.
+      await run(P.setDeliverer(m, sellerKey, A(sellerKey2), true));
+      await unlink(m, seller, sellerKey2);
+      assert.equal(await m.read.isDeliverer([A(seller), A(sellerKey2)]), false);
+      await revertsWith(run(P.deliver(m, sellerKey2, f)), m, "NotDeliverer", [A(sellerKey2), A(seller)]);
+    });
+
     it("the signature binds the deliverer and the flag", async () => {
       const m = await fresh();
       await badSig(
@@ -1075,10 +1154,28 @@ describe("FolioMarket", async () => {
     it("views refuse unknown listings and versions", async () => {
       const m = await fresh();
       await revertsWith(m.read.getListing([1n]), m, "UnknownListing", [1n]);
+      await revertsWith(m.read.getListing([0n]), m, "UnknownListing", [0n]);
+      await revertsWith(m.read.activePurchase([1n, A(buyer)]), m, "UnknownListing", [1n]);
       const { listingId } = await listed({}, m);
+      await revertsWith(m.read.getListing([listingId + 1n]), m, "UnknownListing", [listingId + 1n]);
       await revertsWith(m.read.getVersion([listingId, 0]), m, "UnknownVersion", [listingId, 0]);
       await revertsWith(m.read.getVersion([listingId, 2]), m, "UnknownVersion", [listingId, 2]);
       await revertsWith(m.read.getVersion([99n, 1]), m, "UnknownListing", [99n]);
+      await revertsWith(m.read.activePurchase([99n, A(buyer)]), m, "UnknownListing", [99n]);
+      // A known listing nobody bought: no live purchase.
+      assert.equal(await m.read.activePurchase([listingId, A(buyer)]), 0n);
+      // Version 2 exists once it is published.
+      await run(P.publishVersion(m, sellerKey, { listingId, ...V2 }));
+      assert.equal((await m.read.getVersion([listingId, 2])).contentRoot, V2.contentRoot);
+      await revertsWith(m.read.getVersion([listingId, 3]), m, "UnknownVersion", [listingId, 3]);
+    });
+
+    it("getPurchase refuses unknown purchases (UnknownPurchase)", async () => {
+      const { m, purchaseId } = await bought();
+      for (const id of [0n, purchaseId + 1n, 2n ** 64n]) {
+        await revertsWith(m.read.getPurchase([id]), m, "UnknownPurchase", [id]);
+      }
+      assert.equal((await m.read.getPurchase([purchaseId])).status, Status.Paid);
     });
   });
 
@@ -1606,6 +1703,22 @@ describe("FolioMarket", async () => {
       assert.equal(await m.read.activePurchase([listingId, A(buyer)]), purchaseId + 1n);
     });
 
+    it("splits the largest price (2^128 - 1 wei) without overflow", async () => {
+      const MAX = 2n ** 128n - 1n;
+      const m = await fresh();
+      await networkHelpers.setBalance(A(buyerKey), 2n * MAX);
+      const { listingId } = await listed({ price: MAX }, m);
+      const purchaseId = await run(P.buy(m, buyerKey, { listingId, version: 1, value: MAX })).then(() => m.read.purchaseCount());
+      await run(P.deliver(m, sellerKey, { purchaseId, recipient: A(buyerKey), version: 1, envelopeHash: ENV1 }));
+      await run(P.dispute(m, buyerKey, { purchaseId, reasonHash: h("r") }));
+      assert.equal(await publicClient.getBalance({ address: m.address }), MAX);
+      await run(P.resolve(m, arbiterKey, { purchaseId, buyerBps: 9_999 }));
+      const toBuyer = (MAX * 9_999n) / 10_000n;
+      assert.equal(await m.read.credit([A(buyer)]), toBuyer);
+      assert.equal(await m.read.credit([A(seller)]), MAX - toBuyer);
+      assert.deepEqual(await m.read.stats(), [1n, 1n, MAX, 1n]);
+    });
+
     it("refuses more than 10,000 bps (BpsOutOfRange)", async () => {
       const { m, purchaseId } = await disputed();
       await revertsWith(run(P.resolve(m, arbiterKey, { purchaseId, buyerBps: 10_001 })), m, "BpsOutOfRange", [10_001n]);
@@ -1852,6 +1965,18 @@ describe("FolioMarket", async () => {
       await reverts(run(P.share(m, sellerKey, { recipients: [A(buyer)], envelopeHash: ENV1, contentRoot: ZERO32 })), m, "ZeroHash");
     });
 
+    it("recipients are owners, never Folio keys, active or unlinked (RecipientIsLinkedAccount)", async () => {
+      const m = await fresh();
+      const f = { envelopeHash: ENV1, contentRoot: h("c") };
+      await revertsWith(run(P.share(m, sellerKey, { ...f, recipients: [A(buyer), A(buyerKey)] })), m, "RecipientIsLinkedAccount", [
+        A(buyerKey),
+      ]);
+      await unlink(m, buyer, buyerKey2);
+      await revertsWith(run(P.share(m, sellerKey, { ...f, recipients: [A(buyerKey2)] })), m, "RecipientIsLinkedAccount", [A(buyerKey2)]);
+      // An address that never linked anything (a QoreX account not on Folio yet) is a valid owner.
+      await run(P.share(m, sellerKey, { ...f, recipients: [A(other)] }));
+    });
+
     it("the signature binds the recipients, their order and both hashes", async () => {
       const m = await fresh();
       const base = { recipients: [A(buyer), A(buyer2)], envelopeHash: ENV1, contentRoot: h("c") };
@@ -1874,6 +1999,66 @@ describe("FolioMarket", async () => {
       await revertsWith(run(P.share(m, spare, { recipients: [A(buyer)], envelopeHash: ENV1, contentRoot: h("c") })), m, "AccountNotActive", [
         A(spare),
       ]);
+    });
+  });
+
+  // ────────────────────────────────────────────────────────────────────
+  describe("escrow accounting", () => {
+    it("the market always holds exactly the escrowed prices plus the unpaid credits, through every outcome", async () => {
+      const m = await fresh();
+      const owners = [seller, buyer, buyer2, arbiter, other].map(A);
+      const live = new Set<number>([Status.Paid, Status.Delivered, Status.Disputed]);
+      async function check(step: string) {
+        let escrowed = 0n;
+        for (let id = 1n; id <= (await m.read.purchaseCount()); id++) {
+          const p = await m.read.getPurchase([id]);
+          if (live.has(p.status)) escrowed += p.price;
+        }
+        let credits = 0n;
+        for (const o of owners) credits += await m.read.credit([o]);
+        assert.equal(await publicClient.getBalance({ address: m.address }), escrowed + credits, step);
+        return { escrowed, credits };
+      }
+      const priced = await listed({ price: 3n * QOR + 7n }, m); // dispute window, arbiter
+      const instant = await listed({ price: QOR / 3n, disputeWindow: 0, arbiter: ZERO }, m);
+      const buyNow = async (key: UnifiedAccount, l: typeof priced) => {
+        await run(P.buy(m, key, { listingId: l.listingId, version: 1, value: l.input.price }));
+        return m.read.purchaseCount();
+      };
+      const deliverTo = (purchaseId: bigint, key: UnifiedAccount) =>
+        run(P.deliver(m, sellerKey, { purchaseId, recipient: A(key), version: 1, envelopeHash: ENV1 }));
+
+      const confirmed = await buyNow(buyerKey, priced);
+      const split = await buyNow(buyer2Key, priced);
+      const released = await buyNow(buyerKey, instant);
+      const cancelled = await buyNow(buyer2Key, instant);
+      await check("after four purchases");
+
+      await deliverTo(confirmed, buyerKey);
+      await run(P.confirm(m, buyerKey, confirmed));
+      await check("confirmed");
+      await deliverTo(split, buyer2Key);
+      await run(P.dispute(m, buyer2Key, { purchaseId: split, reasonHash: h("r") }));
+      await check("disputed");
+      await run(P.resolve(m, arbiterKey, { purchaseId: split, buyerBps: 3_333 }));
+      await check("resolved");
+      await deliverTo(released, buyerKey);
+      await check("released on delivery");
+      await run(P.cancel(m, sellerKey, cancelled));
+      await check("cancelled");
+
+      // Bought again after the cancel, never delivered: refunded by a stranger after the window.
+      const late = await buyNow(buyer2Key, instant);
+      await networkHelpers.time.increase(3601n);
+      await m.write.refund([late], { account: RELAYER });
+      const { escrowed } = await check("refunded");
+      assert.equal(escrowed, 0n);
+
+      for (const o of owners) {
+        if ((await m.read.credit([o])) > 0n) await m.write.withdraw([o], { account: RELAYER });
+      }
+      await check("all withdrawn");
+      assert.equal(await publicClient.getBalance({ address: m.address }), 0n);
     });
   });
 

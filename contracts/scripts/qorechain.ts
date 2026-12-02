@@ -7,7 +7,7 @@
  * secp256k1-signed EVM transactions only inside an EVM window it opened with a
  * hybrid-signed native message. A window narrowed with `allowedTargets`
  * refuses contract creation, so a deployment opens an unscoped one: few
- * transactions, a value cap sized to the deployment, about an hour of blocks.
+ * transactions, a value cap sized to the deployment, a short run of blocks.
  */
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";

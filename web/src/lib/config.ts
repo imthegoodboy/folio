@@ -16,46 +16,53 @@ export const NETWORK = {
 
 export const REPO = "https://github.com/imthegoodboy/folio";
 
-/**
- * Shapes @folio/core may use to publish the FolioMarket deployment. Read with
- * static property access so the bundler keeps only what is used.
- */
+/** QoreChain PQC precompiles FolioMarket calls (active on the testnet). */
+export const PQC_VERIFY = "0x0000000000000000000000000000000000000a01";
+export const PQC_KEY_STATUS = "0x0000000000000000000000000000000000000a02";
+
+/** What `virtual:folio-core` provides: @folio/core's generated FolioMarket deployment, when present. */
 interface CoreDeployment {
-  FOLIO_MARKET?: string | { address?: string | null; deployBlock?: number | bigint | string };
-  MARKET_ADDRESS?: string | null;
-  DEPLOYMENT?: { market?: string | null; address?: string | null; deployBlock?: number | bigint | string };
+  FOLIO_MARKET?: { address?: string | null; deployBlock?: number | bigint | string | null };
 }
 const fromCore = core as unknown as CoreDeployment;
 
-const asAddress = (v: unknown): Address | null => (typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v.trim()) ? getAddress(v.trim()) : null);
+const ZERO = /^0x0{40}$/i;
 
-function coreMarket(): Address | null {
-  const fm = fromCore.FOLIO_MARKET;
-  return (
-    asAddress(typeof fm === "string" ? fm : fm?.address) ??
-    asAddress(fromCore.MARKET_ADDRESS) ??
-    asAddress(fromCore.DEPLOYMENT?.market ?? fromCore.DEPLOYMENT?.address)
-  );
-}
+/** A real contract address: well-formed and not the zero address core uses before deployment. */
+const asAddress = (v: unknown): Address | null => {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  return /^0x[0-9a-fA-F]{40}$/.test(s) && !ZERO.test(s) ? getAddress(s) : null;
+};
 
-function coreDeployBlock(): bigint | null {
-  const fm = fromCore.FOLIO_MARKET;
-  const v = (typeof fm === "object" ? fm?.deployBlock : undefined) ?? fromCore.DEPLOYMENT?.deployBlock;
-  try {
-    return v === undefined || v === null ? null : BigInt(v);
-  } catch {
-    return null;
+/** A block number above 0 (0 is core's "not deployed" value). */
+const asBlock = (v: unknown): bigint | null => {
+  if (typeof v === "bigint") return v > 0n ? v : null;
+  if (typeof v === "number") return Number.isSafeInteger(v) && v > 0 ? BigInt(v) : null;
+  if (typeof v === "string" && /^\d+$/.test(v.trim())) {
+    const b = BigInt(v.trim());
+    return b > 0n ? b : null;
   }
-}
+  return null;
+};
 
-function envDeployBlock(): bigint | null {
-  const v = import.meta.env.VITE_FOLIO_DEPLOY_BLOCK?.trim();
-  return v && /^\d+$/.test(v) ? BigInt(v) : null;
-}
+/**
+ * Same precedence as @folio/core's own config: an explicit VITE_FOLIO_MARKET
+ * wins, then the deployment generated into core by the contracts package.
+ * The deploy block always comes from the same source as the address.
+ */
+const deployment: { address: Address; deployBlock: bigint | null } | null = (() => {
+  const envAddress = asAddress(import.meta.env.VITE_FOLIO_MARKET);
+  if (envAddress) return { address: envAddress, deployBlock: asBlock(import.meta.env.VITE_FOLIO_DEPLOY_BLOCK) };
+  const coreAddress = asAddress(fromCore.FOLIO_MARKET?.address);
+  if (coreAddress) return { address: coreAddress, deployBlock: asBlock(fromCore.FOLIO_MARKET?.deployBlock) };
+  return null;
+})();
 
 /** The FolioMarket contract, or null while this build has no deployment configured. */
-export const MARKET_ADDRESS: Address | null = coreMarket() ?? asAddress(import.meta.env.VITE_FOLIO_MARKET);
-export const MARKET_DEPLOY_BLOCK: bigint | null = coreDeployBlock() ?? envDeployBlock();
+export const MARKET_ADDRESS: Address | null = deployment?.address ?? null;
+/** Block FolioMarket was deployed in (start of event scans), or null when unknown. */
+export const MARKET_DEPLOY_BLOCK: bigint | null = deployment?.deployBlock ?? null;
 
 /** Public read base of the Vercel Blob store (no trailing slash), or null. */
 export const BLOB_BASE: string | null = (() => {

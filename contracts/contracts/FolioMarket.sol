@@ -126,8 +126,6 @@ contract FolioMarket is IFolioMarket, ReentrancyGuard {
     mapping(address seller => mapping(address deliverer => bool)) public deliverers;
     /// @notice Wei each owner can withdraw.
     mapping(address owner => uint256) public credit;
-    /// @notice The buyer's live purchase of a listing (0 = none, or refunded).
-    mapping(uint256 listingId => mapping(address buyer => uint256 purchaseId)) public activePurchase;
     /// @notice Owner proofs already used, keyed on keccak256 of the bytes the
     ///         owner's ML-DSA-87 key signed (the classical signature, and so
     ///         the transaction hash, can be varied by a relayer).
@@ -137,6 +135,8 @@ contract FolioMarket is IFolioMarket, ReentrancyGuard {
     mapping(uint256 listingId => ListingRecord) private _listings;
     mapping(uint256 listingId => mapping(uint32 version => Version)) private _versions;
     mapping(uint256 purchaseId => PurchaseRecord) private _purchases;
+    /// The buyer's live purchase of a listing (0 = none, or refunded); read through activePurchase().
+    mapping(uint256 listingId => mapping(address buyer => uint256 purchaseId)) private _activePurchase;
 
     // One slot of counters, one for the volume.
     uint64 private _listingCount;
@@ -165,6 +165,9 @@ contract FolioMarket is IFolioMarket, ReentrancyGuard {
         AccountInfo storage acc = _accounts[msg.sender];
         address current = acc.owner;
         if (current != address(0) && current != owner) revert AccountLinkedToOtherOwner(msg.sender, current);
+        // Unlinking is final: link proofs are public on chain, so an unused one
+        // must never let a key back in once its owner cut it off.
+        if (current != address(0) && !acc.active) revert AccountRevoked(msg.sender);
         if (_accounts[owner].owner != address(0)) revert OwnerIsLinkedAccount(owner);
         // The Folio key signs every later intent with its own registered key.
         _registeredKey(msg.sender);
@@ -205,7 +208,11 @@ contract FolioMarket is IFolioMarket, ReentrancyGuard {
         _useIntent(nonce, deadline, sig);
         address seller = _ownerOf(msg.sender);
         if (deliverer == address(0)) revert ZeroDeliverer();
-        if (allowed) _registeredKey(deliverer);
+        if (allowed) {
+            _registeredKey(deliverer);
+            AccountInfo storage d = _accounts[deliverer];
+            if (d.owner != address(0) && !d.active) revert AccountRevoked(deliverer);
+        }
 
         _verifyIntent(bytes.concat(_head("deliverer", nonce, deadline), "|", _addr(deliverer), "|", _bool(allowed)), sig);
 
@@ -352,7 +359,7 @@ contract FolioMarket is IFolioMarket, ReentrancyGuard {
         address seller = l.seller;
         if (buyer == seller) revert SelfPurchase(buyer);
         if (buyer == l.arbiter) revert BuyerIsArbiter(buyer);
-        uint256 live = activePurchase[listingId][buyer];
+        uint256 live = _activePurchase[listingId][buyer];
         if (live != 0) revert AlreadyPurchased(listingId, live);
 
         _verifyIntent(
@@ -372,7 +379,7 @@ contract FolioMarket is IFolioMarket, ReentrancyGuard {
         p.price = price;
         p.listingId = uint64(listingId); // ids come from a uint64 counter
         l.sold = sold + 1;
-        activePurchase[listingId][buyer] = purchaseId;
+        _activePurchase[listingId][buyer] = purchaseId;
         _volume += price;
 
         emit Purchased(purchaseId, listingId, buyer, msg.sender, seller, price, version);
@@ -594,6 +601,8 @@ contract FolioMarket is IFolioMarket, ReentrancyGuard {
         for (uint256 i = 0; i < n; ++i) {
             address to = recipients[i];
             if (to == address(0)) revert ZeroRecipient(i);
+            // Shares go to owners; the envelope is sealed to the owner's Folio keys.
+            if (_accounts[to].owner != address(0)) revert RecipientIsLinkedAccount(to);
             for (uint256 j = 0; j < i; ++j) {
                 if (recipients[j] == to) revert DuplicateRecipient(to);
             }
@@ -628,7 +637,7 @@ contract FolioMarket is IFolioMarket, ReentrancyGuard {
 
     /// @inheritdoc IFolioMarket
     function getListing(uint256 listingId) external view returns (Listing memory) {
-        ListingRecord storage l = _listings[listingId];
+        ListingRecord storage l = _listing(listingId);
         return Listing({
             seller: l.seller,
             price: l.price,
@@ -645,13 +654,15 @@ contract FolioMarket is IFolioMarket, ReentrancyGuard {
 
     /// @inheritdoc IFolioMarket
     function getVersion(uint256 listingId, uint32 version) external view returns (Version memory) {
-        // Versions 1..listing.version are the only ones ever written: anything else is all zeros.
+        uint32 latest = _listing(listingId).version;
+        // Versions 1..latest are the only ones ever written.
+        if (version == 0 || version > latest) revert UnknownVersion(listingId, version);
         return _versions[listingId][version];
     }
 
     /// @inheritdoc IFolioMarket
     function getPurchase(uint256 purchaseId) external view returns (Purchase memory) {
-        PurchaseRecord storage p = _purchases[purchaseId];
+        PurchaseRecord storage p = _purchase(purchaseId);
         return Purchase({
             listingId: p.listingId,
             buyer: p.buyer,
@@ -666,6 +677,12 @@ contract FolioMarket is IFolioMarket, ReentrancyGuard {
             envelopeHash: p.envelopeHash,
             buyerBps: p.buyerBps
         });
+    }
+
+    /// @inheritdoc IFolioMarket
+    function activePurchase(uint256 listingId, address buyer) external view returns (uint256 purchaseId) {
+        _listing(listingId);
+        return _activePurchase[listingId][buyer];
     }
 
     /// @inheritdoc IFolioMarket
@@ -706,9 +723,11 @@ contract FolioMarket is IFolioMarket, ReentrancyGuard {
     }
 
     function _isDeliverer(address seller, address account) private view returns (bool) {
-        if (deliverers[seller][account]) return true;
         AccountInfo storage a = _accounts[account];
-        return a.active && a.owner == seller;
+        if (a.active) return a.owner == seller || deliverers[seller][account];
+        // A never-linked bot key the seller allowed. An unlinked Folio key was
+        // cut off by its owner and delivers for no one, allowed or not.
+        return a.owner == address(0) && deliverers[seller][account];
     }
 
     function _listing(uint256 listingId) private view returns (ListingRecord storage l) {
@@ -759,7 +778,7 @@ contract FolioMarket is IFolioMarket, ReentrancyGuard {
 
     function _freeCopy(ListingRecord storage l, uint256 listingId, address buyer) private {
         l.sold -= 1;
-        delete activePurchase[listingId][buyer];
+        delete _activePurchase[listingId][buyer];
     }
 
     // ───────────────────────────── Internal: signatures ─────────────────────────────

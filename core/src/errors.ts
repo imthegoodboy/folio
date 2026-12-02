@@ -5,6 +5,7 @@
  */
 import { BaseError, ContractFunctionRevertedError, decodeErrorResult, type Hex } from "viem";
 import { FOLIO_MARKET } from "./generated/market.ts";
+import { formatWei } from "./units.ts";
 
 /** Stable error codes. New codes may be added; existing ones keep their meaning. */
 export type FolioErrorCode =
@@ -29,6 +30,7 @@ export type FolioErrorCode =
   | "EVM_WINDOW"
   | "CONTRACT_REFUSED"
   | "NOT_LINKED"
+  | "ACCOUNT_REVOKED"
   | "WRONG_OWNER_TX"
   | "STORAGE"
   | "ALREADY_EXISTS"
@@ -79,93 +81,123 @@ const when = (v: unknown) => {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? new Date(n * 1000).toISOString().replace(".000Z", "Z") : str(v);
 };
+/** wei as QOR (rounded down to 1 uqor), for sentences. */
+const qor = (v: unknown) => {
+  try {
+    return formatWei(BigInt(v as bigint | string | number));
+  } catch {
+    return `${str(v)} wei`;
+  }
+};
+/** Seconds as a short duration ("90 seconds", "2 hours", "7 days"). */
+const duration = (v: unknown) => {
+  const s = Number(v);
+  if (!Number.isFinite(s)) return `${str(v)} seconds`;
+  if (s >= 86_400 && s % 86_400 === 0) return `${s / 86_400} day${s === 86_400 ? "" : "s"}`;
+  if (s >= 3_600 && s % 3_600 === 0) return `${s / 3_600} hour${s === 3_600 ? "" : "s"}`;
+  return `${s} second${s === 1 ? "" : "s"}`;
+};
+/** A `bytes` memo from revert data as text (hex when it is not UTF-8). */
+const memoText = (v: unknown) => {
+  if (typeof v !== "string" || !/^0x([0-9a-fA-F]{2})*$/.test(v)) return str(v);
+  try {
+    const bytes = new Uint8Array((v.slice(2).match(/../g) ?? []).map((b) => parseInt(b, 16)));
+    return `"${new TextDecoder("utf-8", { fatal: true }).decode(bytes)}"`;
+  } catch {
+    return v;
+  }
+};
 
-/** Plain sentences for FolioMarket's custom errors (arguments as decoded from the revert data). */
+/**
+ * Plain sentences for every custom error FolioMarket, HybridTx and
+ * OpenZeppelin can revert with (contracts/contracts/IFolioMarket.sol and
+ * HybridTx.sol), arguments in their declared order.
+ */
 const CONTRACT_SENTENCES: Record<string, (a: readonly unknown[]) => string> = {
-  InvalidPqcSignature: (a) => `The ML-DSA-87 signature of ${str(a[0] ?? "the sender")} did not verify against its registered key.`,
-  PqcKeyNotRegistered: (a) => `${str(a[0] ?? "This account")} has no ML-DSA-87 key registered on QoreChain yet.`,
+  // deployment
+  InvalidNativeChainId: () => "FolioMarket was deployed with an invalid native chain id.",
+  // signed intents
+  IntentExpired: (a) => `The signed request expired (deadline ${when(a[0])}, chain time ${when(a[1])}) before it reached the chain; send it again.`,
+  DeadlineTooFar: (a) => `The signed request's deadline (${when(a[0])}) is more than 1 hour ahead (latest accepted ${when(a[1])}).`,
+  WrongNonce: (a) => `Another action from this Folio key was recorded first (signed nonce ${str(a[0])}, expected ${str(a[1])}); send it again.`,
+  InvalidSignatureLength: (a) => `The signature is ${str(a[0])} bytes; an ML-DSA-87 signature is 4627 bytes.`,
+  // PQC keys and precompiles
+  PqcKeyNotRegistered: (a) => `${str(a[0])} has no ML-DSA-87 key registered on QoreChain yet.`,
   UnsupportedKeyAlgorithm: (a) => `${str(a[0])} registered a key that is not ML-DSA-87 (algorithm ${str(a[1])}).`,
   UnexpectedPqcKey: (a) => `${str(a[0])} has a registered key of an unexpected size (${str(a[1])} bytes).`,
-  InvalidSignatureLength: (a) => `The signature is ${str(a[0])} bytes; an ML-DSA-87 signature is 4627 bytes.`,
+  InvalidPqcSignature: (a) => `The ML-DSA-87 signature of ${str(a[0])} did not verify against its registered key.`,
   PqcPrecompileUnavailable: () => "QoreChain's ML-DSA-87 verifier did not answer; try again in a moment.",
-  IntentExpired: () => "The signed request expired before it reached the chain; send it again.",
-  DeadlineExpired: () => "The signed request expired before it reached the chain; send it again.",
-  DeadlineTooFar: () => "The signed request was valid for more than 1 hour, which the contract does not accept.",
-  BadNonce: (a) => `Another action from this Folio key was recorded first (expected nonce ${str(a[0])}); send it again.`,
-  InvalidNonce: (a) => `Another action from this Folio key was recorded first (expected nonce ${str(a[0])}); send it again.`,
-  WrongNonce: (a) => `Another action from this Folio key was recorded first (expected nonce ${str(a[0])}); send it again.`,
+  // owner proofs
   ProofAlreadyUsed: () => "This signed owner transaction was already used; the owner has to sign a new one.",
-  WrongMemo: () => "The owner's transaction does not carry the memo this action needs.",
-  InvalidMemo: () => "The owner's transaction does not carry the memo this action needs.",
-  WrongOwnerSigner: () => "The owner's transaction was signed by another account.",
-  NotSignedByOwner: () => "The owner's transaction was signed by another account.",
-  InvalidOwnerTx: () => "The owner's transaction could not be read as a signed QoreChain transaction.",
-  AlreadyLinked: (a) => `This Folio key is already linked to ${a[1] !== undefined ? str(a[1]) : "another owner"}.`,
-  LinkedToOtherOwner: (a) => `This Folio key is already linked to ${a[1] !== undefined ? str(a[1]) : "another owner"}.`,
-  AccountNotLinked: (a) => `${str(a[0] ?? "This Folio key")} is not linked to an owner.`,
-  NotLinked: (a) => `${str(a[0] ?? "This Folio key")} is not linked to an owner.`,
-  AccountNotActive: (a) => `${str(a[0] ?? "This Folio key")} is not an active Folio key (it was never linked or it was unlinked).`,
-  InactiveAccount: (a) => `${str(a[0] ?? "This Folio key")} is not an active Folio key (it was never linked or it was unlinked).`,
-  NotAccountOwner: () => "That Folio key belongs to another owner.",
-  NotSeller: () => "Only the seller's Folio keys can do this.",
-  CallerNotSeller: () => "Only the seller's Folio keys can do this.",
-  NotBuyer: () => "Only the buyer's Folio keys can do this.",
-  CallerNotBuyer: () => "Only the buyer's Folio keys can do this.",
-  NotArbiter: () => "Only the arbiter's Folio keys can resolve this dispute.",
-  CallerNotArbiter: () => "Only the arbiter's Folio keys can resolve this dispute.",
-  NotDeliverer: () => "This Folio key is not allowed to deliver for this seller.",
-  CallerNotDeliverer: () => "This Folio key is not allowed to deliver for this seller.",
-  DelivererHasNoPqcKey: (a) => `${str(a[0] ?? "The deliverer")} has no ML-DSA-87 key registered, so it cannot deliver.`,
-  ListingNotFound: (a) => `There is no listing ${str(a[0] ?? "")}.`.replace(" .", "."),
-  UnknownListing: (a) => `There is no listing ${str(a[0] ?? "")}.`.replace(" .", "."),
-  PurchaseNotFound: (a) => `There is no purchase ${str(a[0] ?? "")}.`.replace(" .", "."),
-  UnknownPurchase: (a) => `There is no purchase ${str(a[0] ?? "")}.`.replace(" .", "."),
-  ListingNotActive: () => "This listing is not for sale right now.",
-  ListingInactive: () => "This listing is not for sale right now.",
-  WrongPrice: (a) => `The payment does not match the listing's price${a.length ? ` (${str(a[0])} wei)` : ""}; reload the listing and try again.`,
-  ValueMismatch: () => "The payment does not match the listing's price; reload the listing and try again.",
-  PriceMismatch: () => "The payment does not match the listing's price; reload the listing and try again.",
-  WrongVersion: () => "The listing changed version since you opened it; reload it and try again.",
-  VersionMismatch: () => "The listing changed version since you opened it; reload it and try again.",
-  StaleVersion: () => "The listing changed version since you opened it; reload it and try again.",
-  BadVersion: () => "That version of the listing cannot be delivered for this purchase.",
-  InvalidVersion: () => "That version of the listing cannot be delivered for this purchase.",
-  SoldOut: () => "This listing is sold out.",
-  BuyerIsSeller: () => "Sellers cannot buy their own listing.",
-  SelfPurchase: () => "Sellers cannot buy their own listing.",
-  AlreadyPurchased: (a) => `You already have a live purchase of this listing${a.length ? ` (purchase ${str(a[a.length - 1])})` : ""}.`,
-  LivePurchaseExists: (a) => `You already have a live purchase of this listing${a.length ? ` (purchase ${str(a[a.length - 1])})` : ""}.`,
-  WrongStatus: (a) => `This purchase is ${statusName(a[a.length - 1])}, so that action is not possible now.`,
-  InvalidStatus: (a) => `This purchase is ${statusName(a[a.length - 1])}, so that action is not possible now.`,
-  BadStatus: (a) => `This purchase is ${statusName(a[a.length - 1])}, so that action is not possible now.`,
-  DeliveryWindowPassed: () => "The delivery window has passed: the buyer can now get a refund.",
-  DeliveryWindowClosed: () => "The delivery window has passed: the buyer can now get a refund.",
-  DeliveryWindowOpen: (a) => `The seller still has time to deliver${a.length ? ` (until ${when(a[a.length - 1])})` : ""}; a refund is possible after that.`,
-  DisputeWindowClosed: () => "The time to dispute this purchase has passed.",
-  DisputeWindowOpen: (a) => `The buyer can still dispute this purchase${a.length ? ` (until ${when(a[a.length - 1])})` : ""}; it can be released after that.`,
-  NoArbiter: () => "This listing has no arbiter, so its purchases cannot be disputed.",
-  ArbiterRequired: () => "A dispute window needs an arbiter.",
+  WrongMemo: (a) => `The owner's transaction carries the memo ${memoText(a[0])}, but this action needs ${memoText(a[1])}.`,
+  ZeroOwner: () => "The owner address is missing.",
+  SelfLink: (a) => `${str(a[0])} cannot be linked to itself.`,
+  OwnerIsLinkedAccount: (a) => `${str(a[0])} is a Folio key, not an owner account; link Folio keys to the QoreX account itself.`,
+  AccountLinkedToOtherOwner: (a) => `The Folio key ${str(a[0])} is linked to ${str(a[1])} and can never be linked to another owner; create a new Folio key.`,
+  AccountRevoked: (a) => `The Folio key ${str(a[0])} was unlinked, and unlinking is final; create a new Folio key and link that one.`,
+  NotAccountOwner: (a) => `The Folio key ${str(a[0])} was never linked to ${str(a[1])}.`,
+  AccountNotActive: (a) => `${str(a[0])} is not an active Folio key (it was never linked, or it was unlinked).`,
+  // roles
+  NotSeller: (a) => `Only the seller's Folio keys can do this (the seller is ${str(a[1])}).`,
+  NotBuyer: (a) => `Only the buyer's Folio keys can do this (the buyer is ${str(a[1])}).`,
+  NotArbiter: (a) => `Only the arbiter's Folio keys can resolve this dispute (the arbiter is ${str(a[1])}).`,
+  NotDeliverer: (a) => `The Folio key ${str(a[0])} is not allowed to deliver for the seller ${str(a[1])}.`,
+  RecipientNotBuyerAccount: (a) => `${str(a[0])} is not an active Folio key of the buyer ${str(a[1])}.`,
+  ZeroDeliverer: () => "The deliverer address is missing.",
+  // listings
+  UnknownListing: (a) => `There is no listing ${str(a[0])}.`,
+  UnknownVersion: (a) => `Listing ${str(a[0])} has no version ${str(a[1])}.`,
+  DeliveryWindowOutOfRange: (a) => `The delivery window (${duration(a[0])}) must be between ${duration(a[1])} and ${duration(a[2])}.`,
+  DisputeWindowTooLong: (a) => `The dispute window (${duration(a[0])}) can be at most ${duration(a[1])}.`,
+  DisputeWindowWithoutArbiter: () => "A dispute window needs an arbiter.",
   ArbiterIsSeller: () => "The arbiter cannot be the seller.",
-  BadDeliveryWindow: () => "The delivery window must be between 60 seconds and 7 days.",
-  InvalidDeliveryWindow: () => "The delivery window must be between 60 seconds and 7 days.",
-  BadDisputeWindow: () => "The dispute window can be at most 30 days.",
-  InvalidDisputeWindow: () => "The dispute window can be at most 30 days.",
-  BadBps: () => "The buyer's share must be between 0 and 10000 basis points.",
-  InvalidBps: () => "The buyer's share must be between 0 and 10000 basis points.",
-  SupplyBelowSold: (a) => `The supply cannot be lower than the ${str(a[a.length - 1])} copies already sold.`,
-  BadRecipientCount: () => "A share goes to 1 to 32 recipients.",
-  TooManyRecipients: () => "A share goes to at most 32 recipients.",
-  NoRecipients: () => "A share needs at least one recipient.",
-  RecipientNotActive: () => "The recipient is not an active Folio key of the buyer.",
-  RecipientNotBuyer: () => "The recipient is not an active Folio key of the buyer.",
-  InvalidRecipient: () => "The recipient is not an active Folio key of the buyer.",
-  NothingToWithdraw: () => "There is nothing to withdraw.",
-  NoCredit: () => "There is nothing to withdraw.",
-  TransferFailed: (a) => `${str(a[0] ?? "The receiver")} did not accept the transfer.`,
-  ZeroAddress: () => "An address is missing.",
-  InvalidNativeChainId: () => "The contract was set up for another chain.",
-  ReentrancyGuardReentrantCall: () => "The contract refused a nested call.",
+  ArbiterIsLinkedAccount: (a) => `The arbiter ${str(a[0])} is a Folio key; name the arbiter's QoreX account instead.`,
+  ZeroHash: () => "A content root, key commitment, metadata hash or envelope hash is missing.",
+  SupplyBelowSold: (a) => `The supply (${str(a[0])}) cannot be lower than the ${str(a[1])} copies already sold.`,
+  // buy
+  ListingInactive: (a) => `Listing ${str(a[0])} is not for sale right now.`,
+  PriceMismatch: (a) => `The payment (${qor(a[1])}) does not match the listing's price (${qor(a[0])}); reload the listing and try again.`,
+  VersionMismatch: (a) => `The listing is at version ${str(a[1])} now, not ${str(a[0])}; reload it and try again.`,
+  SoldOut: (a) => `Listing ${str(a[0])} is sold out (${str(a[1])} copies).`,
+  SelfPurchase: () => "Sellers cannot buy their own listing.",
+  BuyerIsArbiter: () => "The listing's arbiter cannot buy it.",
+  AlreadyPurchased: (a) => `You already have a live purchase of listing ${str(a[0])} (purchase ${str(a[1])}).`,
+  // purchases
+  UnknownPurchase: (a) => `There is no purchase ${str(a[0])}.`,
+  NotDeliverable: (a) => `Purchase ${str(a[0])} is ${statusName(a[1])}, so it cannot be delivered.`,
+  NotDelivered: (a) => `Purchase ${str(a[0])} is ${statusName(a[1])}, not delivered, so that action is not possible now.`,
+  NotDisputed: (a) => `Purchase ${str(a[0])} is ${statusName(a[1])}, not disputed, so there is nothing to resolve.`,
+  NotPaid: (a) => `Purchase ${str(a[0])} is ${statusName(a[1])}, so it cannot be refunded.`,
+  NotCancellable: (a) => `Purchase ${str(a[0])} is ${statusName(a[1])}, so it can no longer be cancelled.`,
+  DeliveryWindowClosed: (a) => `The delivery window of purchase ${str(a[0])} closed at ${when(a[1])}: the buyer can now get a refund.`,
+  DeliveryWindowOpen: (a) => `The seller has until ${when(a[1])} to deliver purchase ${str(a[0])}; a refund is possible after that.`,
+  VersionNotPublished: (a) => `Version ${str(a[0])} is not published; the latest is ${str(a[1])}.`,
+  VersionTooOld: (a) => `Version ${str(a[0])} is older than the version already bought or delivered (${str(a[1])}).`,
+  NoArbiter: (a) => `Listing ${str(a[0])} has no arbiter, so its purchases cannot be disputed.`,
+  DisputeWindowClosed: (a) => `The time to dispute purchase ${str(a[0])} ended at ${when(a[1])}.`,
+  DisputeWindowOpen: (a) => `The buyer can dispute purchase ${str(a[0])} until ${when(a[1])}; it can be released after that.`,
+  BpsOutOfRange: (a) => `The buyer's share (${str(a[0])} basis points) must be between 0 and 10000.`,
+  // withdraw
+  NothingToWithdraw: (a) => `${str(a[0])} has nothing to withdraw.`,
+  TransferFailed: (a) => `${str(a[0])} did not accept the transfer of ${qor(a[1])}; the credit stays in FolioMarket.`,
+  // share
+  BadRecipientCount: (a) => `A share goes to 1 to 32 recipients (got ${str(a[0])}).`,
+  ZeroRecipient: (a) => `Share recipient ${Number(a[0]) + 1} is the zero address.`,
+  DuplicateRecipient: (a) => `${str(a[0])} is listed twice as a share recipient.`,
+  RecipientIsLinkedAccount: (a) => `${str(a[0])} is a Folio key; share with the person's QoreX account instead.`,
+  // HybridTx (owner transaction parsing)
+  MalformedTx: () => "The owner's transaction could not be read as a signed QoreChain transaction.",
+  MissingPqcSignature: () => "The owner's transaction is not signed with ML-DSA-87 (hybrid), so it proves nothing.",
+  DuplicatePqcSignature: () => "The owner's transaction carries two ML-DSA-87 signatures, which is not accepted.",
+  UnsupportedPqcAlgorithm: (a) => `The owner's transaction is signed with PQC algorithm ${str(a[0])}, not ML-DSA-87.`,
+  UnexpectedPqcSignatureLength: (a) => `The owner's ML-DSA-87 signature is ${str(a[0])} bytes, not 4627.`,
+  // OpenZeppelin
+  ReentrancyGuardReentrantCall: () => "FolioMarket refused a nested call.",
+  StringsInsufficientHexLength: () => "FolioMarket could not format a value (internal error).",
 };
+
+/** Names of the contract errors {@link contractErrorSentence} has a written sentence for. */
+export const KNOWN_CONTRACT_ERRORS: readonly string[] = Object.keys(CONTRACT_SENTENCES);
 
 /** One sentence for a decoded FolioMarket custom error. Unknown names are spelled out from their name. */
 export function contractErrorSentence(errorName: string, args: readonly unknown[] = []): string {

@@ -4,9 +4,10 @@
  *   pnpm smoke
  *
  * Nothing is broadcast: every contract check is a view or an eth_call.
- *   1. the code at the address is the compiled runtime bytecode and pushes the
- *      precompile addresses 0x0a01 (pqcVerify) and 0x0a02 (pqcKeyStatus);
- *   2. the views answer (nativeChainId, listingCount, nonces, stats, ...);
+ *   1. the code at the address is the compiled runtime bytecode and references
+ *      the precompile addresses 0x…0a01 (pqcVerify) and 0x…0a02 (pqcKeyStatus);
+ *   2. the views answer (nativeChainId, listingCount, nonces, stats, ...) and
+ *      refuse unknown ids (UnknownListing, UnknownPurchase);
  *   3. the live pqcKeyStatus precompile returns the deployer's ML-DSA-87 key,
  *      and the live pqcVerify precompile accepts a real signature over a
  *      FolioMarket intent and refuses a bit-flipped one;
@@ -63,10 +64,24 @@ async function simulate(from: Address, functionName: string, args: readonly unkn
     await publicClient.simulateContract({ address: market, abi, functionName, args, account: from } as never);
     return null;
   } catch (e) {
-    const revert = e instanceof BaseError ? e.walk((x) => x instanceof ContractFunctionRevertedError) : null;
-    if (revert instanceof ContractFunctionRevertedError && revert.data?.errorName) return revert.data.errorName;
-    throw e;
+    return revertName(e);
   }
+}
+
+/** Read a view that must revert; return its custom error name (null if it answered). */
+async function readError(functionName: string, args: readonly unknown[]): Promise<string | null> {
+  try {
+    await read(functionName, args);
+    return null;
+  } catch (e) {
+    return revertName(e);
+  }
+}
+
+function revertName(e: unknown): string {
+  const revert = e instanceof BaseError ? e.walk((x) => x instanceof ContractFunctionRevertedError) : null;
+  if (revert instanceof ContractFunctionRevertedError && revert.data?.errorName) return revert.data.errorName;
+  throw e;
 }
 
 console.log(`FolioMarket ${market} on ${NETWORK.nativeChainId} (${addressUrl(market)})`);
@@ -75,10 +90,17 @@ console.log(`FolioMarket ${market} on ${NETWORK.nativeChainId} (${addressUrl(mar
 const code = (await publicClient.getCode({ address: market }))?.toLowerCase();
 assert.equal(code, artifact.deployedBytecode.toLowerCase(), "runtime code differs from the artifact");
 ok(`runtime code = compiled FolioMarket (${(code!.length - 2) / 2} bytes)`);
-// The optimizer pushes the precompile addresses as PUSH2 0x0a01 / PUSH2 0x0a02.
-assert.ok(code!.includes("610a01"), "PUSH2 0x0a01 (pqcVerify) not in the code");
-assert.ok(code!.includes("610a02"), "PUSH2 0x0a02 (pqcKeyStatus) not in the code");
-ok("code calls 0x…0a01 (pqcVerify) and 0x…0a02 (pqcKeyStatus)");
+// The precompile addresses are compile-time constants: the optimizer pushes them
+// as PUSH2 0x0a01 / PUSH2 0x0a02, an unoptimized build as the full 20-byte value.
+for (const [name, tail] of [
+  ["pqcVerify", "0a01"],
+  ["pqcKeyStatus", "0a02"],
+] as const) {
+  const full = `${"0".repeat(36)}${tail}`;
+  const found = code!.includes(full) ? `the 20-byte address ${full}` : code!.includes(`61${tail}`) ? `PUSH2 0x${tail}` : null;
+  assert.ok(found, `${name} (0x…${tail}) is not referenced by the code`);
+  ok(`code references ${name} 0x…${tail} as ${found}`);
+}
 assert.equal(getAddress((await read("PQC_VERIFY")) as Address), getAddress(PQC_VERIFY));
 assert.equal(getAddress((await read("PQC_KEY_STATUS")) as Address), getAddress(PQC_KEY_STATUS));
 
@@ -94,6 +116,13 @@ console.log(
 console.log(`  ok  nonces(deployer) = ${await read("nonces", [deployer])}`);
 const info = (await read("accounts", [deployer])) as { owner: Address; linkedAt: bigint; active: boolean };
 console.log(`  ok  accounts(deployer) = { owner ${info.owner}, linkedAt ${info.linkedAt}, active ${info.active} }`);
+const nextListing = ((await read("listingCount")) as bigint) + 1n;
+const nextPurchase = ((await read("purchaseCount")) as bigint) + 1n;
+assert.equal(await readError("getListing", [nextListing]), "UnknownListing");
+assert.equal(await readError("getVersion", [nextListing, 1]), "UnknownListing");
+assert.equal(await readError("activePurchase", [nextListing, deployer]), "UnknownListing");
+assert.equal(await readError("getPurchase", [nextPurchase]), "UnknownPurchase");
+ok(`getListing/getVersion/activePurchase(${nextListing}) revert UnknownListing, getPurchase(${nextPurchase}) reverts UnknownPurchase`);
 
 // 3. the live precompiles
 const [registered, algorithmId, pubkey] = (await publicClient.readContract({

@@ -60,9 +60,9 @@ export function InspectView({ listingId, listing, objects, metadata }: InspectVi
                 { label: "Dispute window", value: listing.data.disputeWindow > 0 ? formatDuration(listing.data.disputeWindow) : "None" },
                 { label: "Arbiter", value: listing.data.arbiter ? <Address address={listing.data.arbiter} format="qor" /> : "None" },
                 { label: "Created", value: formatDate(listing.data.createdAt) },
-                { label: "Content root", value: <Hash value={listing.data.contentRoot} label="Content root" /> },
-                { label: "Key commitment", value: <Hash value={listing.data.keyCommitment} label="Key commitment" /> },
-                { label: "Metadata hash", value: <Hash value={listing.data.metaHash} label="Metadata hash" /> },
+                { label: "Content root", value: <Hash value={listing.data.contentRoot} name="Content root" /> },
+                { label: "Key commitment", value: <Hash value={listing.data.keyCommitment} name="Key commitment" /> },
+                { label: "Metadata hash", value: <Hash value={listing.data.metaHash} name="Metadata hash" /> },
                 { label: "For sale", value: listing.data.active === false ? "Paused" : "Yes" },
               ]}
             />

@@ -188,6 +188,8 @@ interface IFolioMarket {
     error OwnerIsLinkedAccount(address owner);
     /// @notice The Folio key is (or was) linked to another owner and can never be relinked to a new one.
     error AccountLinkedToOtherOwner(address account, address currentOwner);
+    /// @notice The Folio key was unlinked: unlinking is final, the owner links a new Folio key instead.
+    error AccountRevoked(address account);
     /// @notice The account was never linked to this owner.
     error NotAccountOwner(address account, address owner);
     /// @notice The account is not an active (linked) Folio key.
@@ -210,7 +212,8 @@ interface IFolioMarket {
     // listings
     /// @notice No listing has this id.
     error UnknownListing(uint256 listingId);
-    /// @notice No purchase has this id.
+    /// @notice The listing has no such version (versions run from 1 to the listing's current version).
+    error UnknownVersion(uint256 listingId, uint32 version);
     /// @notice The delivery window is not within [MIN_DELIVERY_WINDOW, MAX_DELIVERY_WINDOW].
     error DeliveryWindowOutOfRange(uint256 deliveryWindow, uint256 min, uint256 max);
     /// @notice The dispute window is longer than MAX_DISPUTE_WINDOW.
@@ -285,6 +288,8 @@ interface IFolioMarket {
     error ZeroRecipient(uint256 index);
     /// @notice A share recipient appears twice.
     error DuplicateRecipient(address recipient);
+    /// @notice A share recipient is a Folio key; shares go to owner addresses.
+    error RecipientIsLinkedAccount(address recipient);
 
     // ───────────────────────────── Accounts ─────────────────────────────
 
@@ -293,8 +298,10 @@ interface IFolioMarket {
     ///      `folio:v1:link:<msg.sender>:<this contract>` (lower-case 0x hex); its ML-DSA-87 signature
     ///      is checked against the owner's registered key. The signed bytes can authorise one
     ///      link or unlink only. `msg.sender` needs its own registered ML-DSA-87 key. A Folio key
-    ///      linked to one owner can never be linked to another; relinking to the same owner (after
-    ///      an unlink, or to make it the latest account again) is allowed with a new proof.
+    ///      linked to one owner can never be linked to another, and an unlinked Folio key can never
+    ///      be linked again: link transactions are public on chain, so an unused one (a retried
+    ///      top-up) must not let a stolen key back in after its owner cut it off. Linking an active
+    ///      key again (same owner, new proof) makes it the owner's latest account.
     /// @param owner        The owner (QoreX account, EVM form).
     /// @param body         TxRaw.body_bytes of the owner's transaction (with its PQC extension).
     /// @param authInfo     TxRaw.auth_info_bytes.
@@ -302,10 +309,10 @@ interface IFolioMarket {
     function linkAccount(address owner, bytes calldata body, bytes calldata authInfo, bytes calldata classicalSig)
         external;
 
-    /// @notice Unlink `account` from `owner`; anyone may relay the owner's proof.
+    /// @notice Unlink `account` from `owner` for good; anyone may relay the owner's proof.
     /// @dev Memo `folio:v1:unlink:<account>:<this contract>`, signed with the owner's registered
     ///      ML-DSA-87 key; the account must be an active Folio key of `owner`. Clears
-    ///      `latestAccount[owner]` when it pointed at `account`.
+    ///      `latestAccount[owner]` when it pointed at `account`. The account can never be linked again.
     function unlinkAccount(
         address account,
         address owner,
@@ -316,7 +323,8 @@ interface IFolioMarket {
 
     /// @notice Allow or revoke a deliverer (a bot's Folio key) for the sender's owner.
     /// @dev Intent `deliverer`, fields: deliverer, allowed. An allowed deliverer needs a registered
-    ///      ML-DSA-87 key. The seller's own active Folio keys are always deliverers.
+    ///      ML-DSA-87 key and must not be an unlinked Folio key. The seller's own active Folio keys
+    ///      are always deliverers; an unlinked Folio key never is, even if it was allowed.
     function setDeliverer(address deliverer, bool allowed, uint256 nonce, uint64 deadline, bytes calldata sig)
         external;
 
@@ -427,8 +435,8 @@ interface IFolioMarket {
     /// @notice Announce a file key envelope shared with up to 32 owners.
     /// @dev Intent `share`, fields: recipientsHash, envelopeHash, contentRoot, where recipientsHash =
     ///      keccak256(abi.encodePacked(recipients)) (each address left-padded to 32 bytes). Sender: an
-    ///      active Folio key; `from` is its owner. Recipients nonzero and distinct. Emits one Shared
-    ///      per recipient.
+    ///      active Folio key; `from` is its owner. Recipients nonzero, distinct and not Folio keys
+    ///      (owner addresses). Emits one Shared per recipient.
     /// @return shareId The new share's id (from 1).
     function share(
         address[] calldata recipients,
@@ -444,17 +452,23 @@ interface IFolioMarket {
     /// @notice The Folio key's owner, link time and whether it is active (zeros if never linked).
     function accounts(address account) external view returns (AccountInfo memory);
 
-    /// @notice True for the seller's active Folio keys and the deliverers the seller allowed.
+    /// @notice True for the seller's active Folio keys and the deliverers the seller allowed
+    ///         (except unlinked Folio keys: their owner cut them off).
     function isDeliverer(address seller, address account) external view returns (bool);
 
-    /// @notice A listing; all zeros (seller == 0) when no listing has this id.
+    /// @notice A listing. Reverts UnknownListing when no listing has this id.
     function getListing(uint256 listingId) external view returns (Listing memory);
 
-    /// @notice A published version (1..listing.version); all zeros (publishedAt == 0) for any other.
+    /// @notice A published version (1..listing.version). Reverts UnknownListing for an unknown
+    ///         listing and UnknownVersion for any other version number.
     function getVersion(uint256 listingId, uint32 version) external view returns (Version memory);
 
-    /// @notice A purchase; all zeros (buyer == 0, status None) when no purchase has this id.
+    /// @notice A purchase. Reverts UnknownPurchase when no purchase has this id.
     function getPurchase(uint256 purchaseId) external view returns (Purchase memory);
+
+    /// @notice The buyer's live purchase of a listing: 0 when there is none (never bought, refunded,
+    ///         or refunded in full by the arbiter). Reverts UnknownListing for an unknown listing.
+    function activePurchase(uint256 listingId, address buyer) external view returns (uint256 purchaseId);
 
     /// @notice Number of listings (ids run from 1 to this).
     function listingCount() external view returns (uint256);

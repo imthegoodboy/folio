@@ -1,0 +1,24 @@
+{
+  "contract": "FolioMarket",
+  "address": "0xCD95B67ed0B18de5a331711254641C3784491c6f",
+  "deployBlock": 11153811,
+  "txHash": "0x1976d1b8dba4b4e81b8dc7455fd532044f605420b6a9e0dc9d0ef1025f514ded",
+  "deployer": "0x5689118EB43d2C804C2635ebe8Ee708Fa80969b9",
+  "chainId": 9800,
+  "nativeChainId": "qorechain-diana",
+  "deployedAt": "2026-12-02T15:27:12.173Z",
+  "gasUsed": 4342816,
+  "runtimeCodeHash": "0x907668de985aaddddddcdb7e66df7be67941e78456545fe6529411ec6353408c",
+  "compiler": {
+    "version": "0.8.28",
+    "longVersion": "0.8.28+commit.7893614a",
+    "settings": {
+      "viaIR": true,
+      "optimizer": {
+        "enabled": true,
+        "runs": 200
+      },
+      "evmVersion": "cancun"
+    }
+  }
+}

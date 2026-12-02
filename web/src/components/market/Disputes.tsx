@@ -98,7 +98,7 @@ export function DisputeCard({ dispute: d, onResolve, busy, error }: DisputeCardP
           { label: "Paid", value: formatDate(d.paidAt) },
           ...(d.deliveredAt ? [{ label: "Delivered", value: formatDate(d.deliveredAt) }] : []),
           ...(d.disputedAt ? [{ label: "Disputed", value: formatDate(d.disputedAt) }] : []),
-          { label: "Reason", value: d.reason ? <span className="dispute__reason">{d.reason}</span> : <Hash value={d.reasonHash} label="Reason hash" />, hint: d.reason ? "Matches the reason hash on chain." : "The buyer did not publish the reason text." },
+          { label: "Reason", value: d.reason ? <span className="dispute__reason">{d.reason}</span> : <Hash value={d.reasonHash} name="Reason hash" />, hint: d.reason ? "Matches the reason hash on chain." : "The buyer did not publish the reason text." },
         ]}
       />
       {d.status === "disputed" && onResolve && <ResolveForm priceWei={d.priceWei} onResolve={onResolve} busy={busy} error={error} />}

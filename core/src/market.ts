@@ -12,7 +12,7 @@
 import { getAddress, parseEventLogs, type Abi, type Address, type Hex, type Log } from "viem";
 import { isZeroAddress, lower, sameAddress, toQor, ZERO_ADDRESS } from "./address.ts";
 import { requireMarket, type FolioConfig } from "./config.ts";
-import { FolioError } from "./errors.ts";
+import { FolioError, isFolioError } from "./errors.ts";
 import { chainTime, publicClient, readMarket, sendMarketTx, type MarketTxResult } from "./evm.ts";
 import type { FolioKey } from "./folioKey.ts";
 import { FOLIO_MARKET } from "./generated/market.ts";
@@ -118,6 +118,19 @@ const big = (v: unknown): bigint => (typeof v === "bigint" ? v : BigInt((v as nu
 const num = (v: unknown): number => Number(v ?? 0);
 const hex = (v: unknown): Hex => String(v ?? "0x").toLowerCase() as Hex;
 
+/**
+ * FolioMarket's getters revert `UnknownListing` / `UnknownVersion` /
+ * `UnknownPurchase` for an id that does not exist: read those as null.
+ */
+async function unlessUnknown<T>(read: Promise<T>, ...errorNames: string[]): Promise<T | null> {
+  try {
+    return await read;
+  } catch (e) {
+    if (isFolioError(e, "CONTRACT_REFUSED") && errorNames.includes(String(e.details?.errorName))) return null;
+    throw e;
+  }
+}
+
 // ───────────────────────────── reads ─────────────────────────────
 
 /** `accounts(account)`: its owner, when it was linked and whether it is active. */
@@ -149,9 +162,9 @@ export async function delivererAllowed(cfg: ReadCfg, seller: string, deliverer: 
 
 /** A listing, or null when there is none with this id. */
 export async function getListing(cfg: ReadCfg, id: bigint | number): Promise<Listing | null> {
-  const r = await readMarket(cfg, "getListing", [BigInt(id)]);
+  const r = await unlessUnknown(readMarket(cfg, "getListing", [BigInt(id)]), "UnknownListing");
   const seller = addr(field(r, "seller", 0));
-  if (isZeroAddress(seller)) return null;
+  if (r === null || isZeroAddress(seller)) return null;
   return {
     id: BigInt(id),
     seller,
@@ -167,9 +180,10 @@ export async function getListing(cfg: ReadCfg, id: bigint | number): Promise<Lis
   };
 }
 
-/** A listing version, or null when it does not exist. */
+/** A listing version, or null when the listing or the version does not exist. */
 export async function getVersion(cfg: ReadCfg, listingId: bigint | number, version: number): Promise<ListingVersion | null> {
-  const r = await readMarket(cfg, "getVersion", [BigInt(listingId), version]);
+  const r = await unlessUnknown(readMarket(cfg, "getVersion", [BigInt(listingId), version]), "UnknownListing", "UnknownVersion");
+  if (r === null) return null;
   const publishedAt = num(field(r, "publishedAt", 3));
   const contentRoot = hex(field(r, "contentRoot", 0));
   if (!publishedAt && /^0x0{64}$/.test(contentRoot)) return null;
@@ -178,9 +192,9 @@ export async function getVersion(cfg: ReadCfg, listingId: bigint | number, versi
 
 /** A purchase, or null when there is none with this id. */
 export async function getPurchase(cfg: ReadCfg, id: bigint | number): Promise<Purchase | null> {
-  const r = await readMarket(cfg, "getPurchase", [BigInt(id)]);
+  const r = await unlessUnknown(readMarket(cfg, "getPurchase", [BigInt(id)]), "UnknownPurchase");
   const buyer = addr(field(r, "buyer", 1));
-  if (isZeroAddress(buyer)) return null;
+  if (r === null || isZeroAddress(buyer)) return null;
   return {
     id: BigInt(id),
     listingId: big(field(r, "listingId", 0)),
@@ -203,9 +217,9 @@ export async function credit(cfg: ReadCfg, owner: string): Promise<bigint> {
   return big(await readMarket(cfg, "credit", [getAddress(lower(owner))]));
 }
 
-/** The buyer's live purchase id of a listing (0 when none). */
+/** The buyer's live purchase id of a listing (0 when none, or when the listing does not exist). */
 export async function activePurchase(cfg: ReadCfg, listingId: bigint | number, buyer: string): Promise<bigint> {
-  return big(await readMarket(cfg, "activePurchase", [BigInt(listingId), getAddress(lower(buyer))]));
+  return big((await unlessUnknown(readMarket(cfg, "activePurchase", [BigInt(listingId), getAddress(lower(buyer))]), "UnknownListing")) ?? 0n);
 }
 
 export async function stats(cfg: ReadCfg): Promise<MarketStats> {
@@ -287,7 +301,11 @@ async function ownerProof(cfg: Cfg, owner: string, ownerTxHash: string, memo: st
 /**
  * Link the Folio key to its owner, using the owner's QoreX top-up with memo
  * `folio:v1:link:<folioKey>:<market>`. The key must have its ML-DSA-87 key
- * registered. Returns `already` when it is linked to this owner.
+ * registered. Returns `already` when it is linked to this owner and is the
+ * owner's latest account; an active key that is not the latest is linked
+ * again with the new proof, which makes it the latest. Throws `NOT_YOURS`
+ * when it is linked to another owner and `ACCOUNT_REVOKED` when it was
+ * unlinked (unlinking is final).
  */
 export async function linkAccount(cfg: Cfg, key: FolioKey, owner: string, ownerTxHash: string): Promise<{ status: "linked" | "already"; hash?: Hex; blockNumber?: bigint; ownerTx: string }> {
   const market = requireMarket(cfg);
@@ -295,7 +313,10 @@ export async function linkAccount(cfg: Cfg, key: FolioKey, owner: string, ownerT
   if (!isZeroAddress(info.owner) && !sameAddress(info.owner, owner)) {
     throw new FolioError("NOT_YOURS", `This Folio key is already linked to ${toQor(info.owner)}; create a new Folio key for ${toQor(owner)}.`, { owner: info.owner });
   }
-  if (info.active && sameAddress(info.owner, owner)) return { status: "already", ownerTx: ownerTxHash.replace(/^0x/i, "").toUpperCase() };
+  if (!isZeroAddress(info.owner) && !info.active) {
+    throw new FolioError("ACCOUNT_REVOKED", "This Folio key was unlinked, and unlinking is final: create a new Folio key and link that one.", { account: key.evm });
+  }
+  if (info.active && sameAddress(await latestAccount(cfg, owner), key.evm)) return { status: "already", ownerTx: ownerTxHash.replace(/^0x/i, "").toUpperCase() };
   if (!(await pqcStatus(cfg, key.address)).registered) throw new FolioError("PQC_KEY_MISSING", "Register the Folio key's ML-DSA-87 key before linking it.");
   const p = await ownerProof(cfg, owner, ownerTxHash, linkMemo(key.evm, market), "link");
   const r = await sendMarketTx(cfg, key, "linkAccount", [getAddress(lower(owner)), p.body, p.authInfo, p.classicalSig]);
@@ -706,12 +727,15 @@ export async function activeAccountsOf(cfg: EvCfg, owner: string): Promise<Addre
   return (await accountsOf(cfg, owner)).filter((a) => a.active).map((a) => a.account);
 }
 
-/** Deliverers a seller allowed (latest `DelivererSet` per deliverer, confirmed by the contract). */
+/**
+ * Deliverers a seller allowed (latest `DelivererSet` per deliverer), confirmed
+ * by the contract's `isDeliverer` (which leaves out unlinked Folio keys).
+ */
 export async function deliverersOf(cfg: EvCfg, seller: string): Promise<Address[]> {
   const latest = new Map<string, DelivererSetEvent>();
   for (const e of of(await marketLogs(cfg), "DelivererSet").map(toDelivererSet)) if (sameAddress(e.seller, seller)) latest.set(e.deliverer.toLowerCase(), e);
   const allowed = [...latest.values()].filter((e) => e.allowed).map((e) => e.deliverer);
-  const checked = await Promise.all(allowed.map(async (d) => ((await delivererAllowed(cfg, seller, d)) ? d : null)));
+  const checked = await Promise.all(allowed.map(async (d) => ((await isDeliverer(cfg, seller, d)) ? d : null)));
   return checked.filter((d): d is Address => d !== null);
 }
 

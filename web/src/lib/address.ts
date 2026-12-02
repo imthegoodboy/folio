@@ -64,7 +64,7 @@ export function middleEllipsis(value: string, head = 10, tail = 6): string {
 
 export const shortAddress = (addr: string, head = 10, tail = 6) => middleEllipsis(addr, head, tail);
 
-/** The `qor1…` form people know from QoreX, for any valid input; the input unchanged otherwise. */
+/** The `qor1â€¦` form people know from QoreX, for any valid input; the input unchanged otherwise. */
 export function ownerForm(address: string): string {
   return parseParty(address)?.qor ?? address;
 }

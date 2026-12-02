@@ -1,6 +1,7 @@
-import { generateSealKeys, recipientOf } from "@qorechain/qoreseal";
+import { generateSealKeys, recipientOf, seal } from "@qorechain/qoreseal";
 import { describe, expect, it } from "vitest";
 import {
+  PURPOSE,
   envelopeHash,
   fileKeyAad,
   isFolioError,
@@ -14,6 +15,7 @@ import {
   sealShareKey,
   sha3Hex,
   shareAad,
+  utf8,
 } from "../src/index.ts";
 
 const chainId = "qorechain-diana";
@@ -86,5 +88,14 @@ describe("shares", () => {
     expect(p.name).toBe("notes.txt");
     expect(code(() => openShareKey({ ...ctx, contentRoot: "0x" + "dd".repeat(32), envelope, keys: buyer }))).toBe("DECRYPTION_FAILED");
     expect(code(() => openShareKey({ ...ctx, senderAccount: recipient, envelope, keys: buyer }))).toBe("DECRYPTION_FAILED");
+  });
+  it("refuse an envelope with the right aad whose payload is not a share", () => {
+    const sender = "0x5555555555555555555555555555555555555555";
+    const ctx = { chainId, market, senderAccount: sender, contentRoot };
+    const aad = utf8(shareAad(ctx));
+    for (const payload of ['{"v":1,"epochKey":"0xabc","fileId":"' + fileId + '","storage":"' + sender + '"}', '{"v":2}', "not json", '{"v":1,"epochKey":"0x00","fileId":"' + fileId + '","storage":"' + sender + '"}']) {
+      const envelope = seal({ chainId, purpose: PURPOSE.share, aad, recipients: [recipientOf(buyer)], plaintext: utf8(payload) });
+      expect(code(() => openShareKey({ ...ctx, envelope, keys: buyer })), payload).toBe("DECRYPTION_FAILED");
+    }
   });
 });

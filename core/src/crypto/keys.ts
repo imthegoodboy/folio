@@ -140,7 +140,17 @@ function decodeSharePayload(b: Uint8Array): SharePayload {
   } catch (e) {
     throw new FolioError("DECRYPTION_FAILED", "The share does not carry a readable payload.", undefined, { cause: e });
   }
-  if (o?.v !== 1 || typeof o.epochKey !== "string" || !isHex16(o.fileId) || typeof o.storage !== "string" || !/^0x[0-9a-f]{40}$/.test(o.storage)) {
+  if (
+    !o ||
+    typeof o !== "object" ||
+    o.v !== 1 ||
+    typeof o.epochKey !== "string" ||
+    !/^0x(?:[0-9a-f]{2})+$/.test(o.epochKey) ||
+    !isHex16(o.fileId) ||
+    typeof o.storage !== "string" ||
+    !/^0x[0-9a-f]{40}$/.test(o.storage) ||
+    (o.name !== undefined && typeof o.name !== "string")
+  ) {
     throw new FolioError("DECRYPTION_FAILED", "The share's payload is malformed.");
   }
   return {

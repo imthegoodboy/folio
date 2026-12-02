@@ -6,7 +6,7 @@
 import { recipientOf, type SealRecipient } from "@qorechain/qoreseal";
 import type { Address, Hex } from "viem";
 import { getAddress } from "viem";
-import { lower, sameAddress, toQor } from "./address.ts";
+import { isZeroAddress, lower, sameAddress, toQor } from "./address.ts";
 import { requireMarket, type FolioConfig } from "./config.ts";
 import { recipientFor } from "./cards.ts";
 import { CHUNK_SIZE, encryptFile, newFileId, type EncryptFileOptions, type EncryptedFile, type EpochKey } from "./crypto/file.ts";
@@ -246,6 +246,11 @@ export async function shareFile(
   if (owners.length < 1 || owners.length > 32) throw new FolioError("INVALID_ARGUMENT", "A share goes to 1 to 32 owners.");
   const me = await accountInfo(cfg, key.evm);
   if (!me.active) throw new FolioError("NOT_LINKED", "Link this Folio key to your QoreX account before sharing.");
+  const infos = await Promise.all(owners.map((o) => accountInfo(cfg, o)));
+  const folioKeys = owners.filter((_, i) => !isZeroAddress(infos[i].owner));
+  if (folioKeys.length) {
+    throw new FolioError("INVALID_ARGUMENT", `Shares go to owner (QoreX) accounts, and these are Folio keys: ${folioKeys.map((a) => toQor(a)).join(", ")}.`, { recipients: folioKeys });
+  }
 
   const reached: ShareResult["reached"] = [];
   const recipients: SealRecipient[] = [recipientOf(key.seal)];
@@ -276,7 +281,7 @@ export async function shareFile(
     recipients,
   });
   const eh = envelopeHash(envelope);
-  await upload(cfg, key, paths.share(file.contentRoot, eh), envelope);
+  await upload(cfg, key, paths.share(file.contentRoot), envelope);
   const r = await share(cfg, key, { recipients: owners, envelopeHash: eh, contentRoot: file.contentRoot });
   return { hash: r.hash, shareId: r.shareId, fileId: file.fileId, contentRoot: file.contentRoot, envelopeHash: eh, reached };
 }

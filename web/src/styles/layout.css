@@ -130,7 +130,7 @@
   margin-left: auto;
 }
 
-.site-header__menu {
+.site-header .site-header__menu {
   display: none;
 }
 
@@ -238,7 +238,7 @@
     display: none;
   }
 
-  .site-header__menu {
+  .site-header .site-header__menu {
     display: inline-flex;
   }
 

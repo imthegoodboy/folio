@@ -95,6 +95,24 @@ export async function balance(cfg: Pick<FolioConfig, "rest">, address: string): 
   return BigInt(b?.balance?.amount ?? "0");
 }
 
+/**
+ * Wait until an address holds at least `minUqor` (for example after the
+ * owner's QoreX top-up, before the new Folio key registers its keys).
+ * Returns the balance; throws `TX_PENDING` after `timeoutMs`.
+ */
+export async function waitForBalance(cfg: Pick<FolioConfig, "rest">, address: string, minUqor: bigint, timeoutMs = 60_000): Promise<bigint> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const have = await balance(cfg, address).catch((e) => {
+      if (isFolioError(e, "NETWORK") && Date.now() < until) return -1n;
+      throw e;
+    });
+    if (have >= minUqor) return have;
+    if (Date.now() > until) throw new FolioError("TX_PENDING", `${toQor(address)} has not received the expected QOR yet; check again in a moment.`, { address: toQor(address), have });
+    await sleep(1500);
+  }
+}
+
 export interface PqcKeyState {
   registered: boolean;
   /** The registered ML-DSA-87 public key, when the chain returns it. */

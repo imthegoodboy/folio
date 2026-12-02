@@ -155,7 +155,7 @@ export async function openShare(cfg: FolioConfig, key: FolioKey, share: SharedEv
     if (!ev) throw new FolioError("NOT_FOUND", `Share ${id} was not sent to ${toQor(me.owner)}.`);
   }
   if (!sameAddress(ev.to, me.owner) && !sameAddress(ev.senderAccount, key.evm)) throw new FolioError("NOT_YOURS", "This share was sent to someone else.");
-  const envelope = await read(cfg, ev.senderAccount, paths.share(ev.contentRoot, ev.envelopeHash));
+  const envelope = await read(cfg, ev.senderAccount, paths.share(ev.contentRoot));
   if (!envelope) throw new FolioError("NOT_FOUND", "The share's sealed key is not in storage.");
   const eh = envelopeHash(envelope);
   if (eh !== ev.envelopeHash) throw new FolioError("ENVELOPE_MISMATCH", "The sealed key in storage is not the one recorded on chain.", { expected: ev.envelopeHash, actual: eh });

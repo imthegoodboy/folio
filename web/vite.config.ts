@@ -55,12 +55,15 @@ function pdfjsAssets(): Plugin {
 
 /**
  * `@folio/core` is built in parallel with the web app. `virtual:folio-core`
- * re-exports it when its entry exists and is empty otherwise, so the app
- * builds either way and src/lib/config.ts falls back to VITE_* variables.
+ * re-exports only its generated FolioMarket deployment (address, deploy block,
+ * ABI) when that file exists, and nothing otherwise. Importing just this file
+ * keeps the rest of core (SDK, QoreSeal) out of the first-paint bundle; pages
+ * that need core import "@folio/core" themselves. src/lib/config.ts falls back
+ * to VITE_* variables.
  */
 function optionalCore(): Plugin {
   const id = "virtual:folio-core";
-  const entry = resolve(here, "../core/src/index.ts");
+  const generated = resolve(here, "../core/src/generated/market.ts");
   return {
     name: "folio-optional-core",
     resolveId(source) {
@@ -68,18 +71,33 @@ function optionalCore(): Plugin {
     },
     load(resolved) {
       if (resolved !== `\0${id}`) return undefined;
-      return existsSync(entry) ? `export * from "@folio/core";` : "export {};";
+      if (!existsSync(generated)) return "export {};";
+      this.addWatchFile(generated);
+      return `export { FOLIO_MARKET } from ${JSON.stringify(generated.replace(/\\/g, "/"))};`;
     },
   };
+}
+
+/** The security headers vercel.json sets on every route, so `vite preview` serves the build under the same CSP. */
+function productionHeaders(): Record<string, string> {
+  const config = JSON.parse(readFileSync(resolve(here, "vercel.json"), "utf8")) as {
+    headers?: Array<{ source: string; headers: Array<{ key: string; value: string }> }>;
+  };
+  const all = config.headers?.find((h) => h.source === "/(.*)")?.headers ?? [];
+  // HSTS means nothing over http://localhost; leave it out of local previews.
+  return Object.fromEntries(all.filter((h) => h.key !== "Strict-Transport-Security").map((h) => [h.key, h.value]));
 }
 
 export default defineConfig({
   plugins: [react(), pdfjsAssets(), optionalCore()],
   server: { port: 5173, strictPort: true },
-  preview: { port: 4173 },
+  preview: { port: 4173, strictPort: true, headers: productionHeaders() },
   // The workspace package is TypeScript source: let Vite transform it like app code.
   optimizeDeps: { exclude: ["@folio/core"] },
   resolve: { dedupe: ["react", "react-dom", "viem"] },
+  // Plain CSS, no PostCSS plugins. Inline config also stops Vite from searching
+  // parent folders for a PostCSS config (and parsing their package.json files).
+  css: { postcss: { plugins: [] } },
   worker: { format: "es" },
   build: {
     target: "es2022",

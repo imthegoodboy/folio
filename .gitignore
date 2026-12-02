@@ -20,3 +20,7 @@ keys/
 *.log
 out/
 ui-shots/
+
+# contract agent abi-check work dir
+contracts/.abi-check/
+

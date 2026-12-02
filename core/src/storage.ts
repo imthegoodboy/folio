@@ -50,8 +50,8 @@ export const paths = {
   fileKey: (fileId: string, version: Uint, deliverer: string) => `keys/${h16(fileId)}/v${posInt(version, "version")}/${lower(deliverer)}`,
   /** Licence envelope for one recipient and version. */
   license: (purchaseId: Uint, recipient: string, version: Uint) => `licenses/${posInt(purchaseId, "purchaseId")}/${lower(recipient)}/v${posInt(version, "version")}`,
-  /** Share envelope. */
-  share: (contentRoot: string, envelopeHash: string) => `shares/${h32(contentRoot, "contentRoot")}/${h32(envelopeHash, "envelopeHash")}`,
+  /** Share envelope (one per share: a share always encrypts a new file, so its contentRoot is new). */
+  share: (contentRoot: string) => `shares/${h32(contentRoot, "contentRoot")}`,
   /** Recipient card (the only object that may be overwritten). */
   card: "card.json",
 } as const;
@@ -80,7 +80,7 @@ const PATTERNS: [ObjectKind, RegExp][] = [
   ["preview", /^previews\/0x[0-9a-f]{64}\.(png|jpg|jpeg|webp|gif|avif)$/],
   ["fileKey", /^keys\/0x[0-9a-f]{32}\/v[1-9][0-9]{0,9}\/0x[0-9a-f]{40}$/],
   ["license", /^licenses\/[1-9][0-9]{0,19}\/0x[0-9a-f]{40}\/v[1-9][0-9]{0,9}$/],
-  ["share", /^shares\/0x[0-9a-f]{64}\/0x[0-9a-f]{64}$/],
+  ["share", /^shares\/0x[0-9a-f]{64}$/],
   ["card", /^card\.json$/],
 ];
 

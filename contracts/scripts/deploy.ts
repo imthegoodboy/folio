@@ -33,6 +33,8 @@ import {
 
 /** Used when the node cannot estimate the deployment (measured: about 4.3M). */
 const FALLBACK_GAS = 6_000_000n;
+/** The deployment window: unscoped (a scoped window refuses contract creation), so kept short. */
+const DEPLOY_WINDOW = { maxTxs: 2n, blocks: 200n } as const;
 
 if (existsSync(DEPLOYMENT) && process.env.FOLIO_REDEPLOY !== "1") {
   const prior = JSON.parse(readFileSync(DEPLOYMENT, "utf8")) as Deployment;
@@ -68,7 +70,7 @@ try {
 const fees = await publicClient.estimateFeesPerGas();
 console.log(`gas limit ${gas}, max fee ${fees.maxFeePerGas} wei/gas`);
 
-const win = await ensureDeployWindow(acc, { gas, maxFeePerGas: fees.maxFeePerGas });
+const win = await ensureDeployWindow(acc, { gas, maxFeePerGas: fees.maxFeePerGas }, DEPLOY_WINDOW);
 console.log(
   win.opened
     ? `opened an unscoped EVM window in native tx ${win.nativeTx} (${win.window.remainingBlocks} blocks, ${win.window.remainingTxs} txs)`

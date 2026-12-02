@@ -25,7 +25,7 @@ describe("storage paths", () => {
     expect(paths.preview(h, "PNG")).toBe(`previews/${h}.png`);
     expect(paths.fileKey(fileId, 2, acct.toUpperCase().replace("0X", "0x"))).toBe(`keys/${fileId}/v2/${acct}`);
     expect(paths.license(41n, acct, 1)).toBe(`licenses/41/${acct}/v1`);
-    expect(paths.share(h, h)).toBe(`shares/${h}/${h}`);
+    expect(paths.share(h)).toBe(`shares/${h}`);
     expect(paths.card).toBe("card.json");
   });
   it("classify allowed paths and refuse everything else", () => {
@@ -34,9 +34,9 @@ describe("storage paths", () => {
     expect(classifyPath(`previews/${h}.webp`)).toBe("preview");
     expect(classifyPath(`keys/${fileId}/v1/${acct}`)).toBe("fileKey");
     expect(classifyPath(`licenses/1/${acct}/v3`)).toBe("license");
-    expect(classifyPath(`shares/${h}/${h}`)).toBe("share");
+    expect(classifyPath(`shares/${h}`)).toBe("share");
     expect(classifyPath("card.json")).toBe("card");
-    for (const bad of ["../card.json", `files/${fileId}/01`, `files/${fileId}/-1`, `meta/${h}.JSON`, `previews/${h}.svg`, `licenses/0/${acct}/v1`, "card.json/x", `0x${"22".repeat(20)}/card.json`, ""]) {
+    for (const bad of ["../card.json", `files/${fileId}/01`, `files/${fileId}/-1`, `meta/${h}.JSON`, `previews/${h}.svg`, `licenses/0/${acct}/v1`, `shares/${h}/${h}`, `keys/${fileId}/v0/${acct}`, "card.json/x", `0x${"22".repeat(20)}/card.json`, ""]) {
       expect(classifyPath(bad)).toBeUndefined();
     }
   });

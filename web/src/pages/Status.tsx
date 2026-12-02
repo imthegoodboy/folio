@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Address } from "../components/Address";
+import { Address, Hash } from "../components/Address";
 import { Badge } from "../components/Badge";
 import { Card, CardHeader } from "../components/Card";
 import { Icon, type IconName } from "../components/Icon";
 import { KeyValue } from "../components/KeyValue";
 import { PageHeader, usePageTitle } from "../components/PageHeader";
 import { Skeleton } from "../components/Skeleton";
-import { BLOB_BASE, MARKET_ADDRESS, MARKET_DEPLOY_BLOCK, NETWORK } from "../lib/config";
+import { BLOB_BASE, MARKET_ADDRESS, MARKET_DEPLOY_BLOCK, NETWORK, PQC_KEY_STATUS, PQC_VERIFY } from "../lib/config";
 import { formatRelative } from "../lib/format";
 
 export type Health = "checking" | "ok" | "degraded" | "down" | "unconfigured";
@@ -197,8 +197,8 @@ export default function Status() {
                 value: BLOB_BASE ? <span className="mono">{BLOB_BASE.replace("https://", "")}</span> : <HealthBadge health="unconfigured" />,
                 hint: BLOB_BASE ? "Public read; writes only through /api/upload with an ML-DSA-87 signature" : undefined,
               },
-              { label: "pqcVerify", value: "0x0000000000000000000000000000000000000a01", mono: true },
-              { label: "pqcKeyStatus", value: "0x0000000000000000000000000000000000000a02", mono: true },
+              { label: "pqcVerify", value: <Hash value={PQC_VERIFY} head={8} tail={6} name="pqcVerify address" />, hint: "Precompile that checks ML-DSA-87 signatures" },
+              { label: "pqcKeyStatus", value: <Hash value={PQC_KEY_STATUS} head={8} tail={6} name="pqcKeyStatus address" />, hint: "Precompile that reads registered post-quantum keys" },
               { label: "Native chain id", value: NETWORK.nativeChainId, mono: true },
               { label: "EVM chain id", value: String(NETWORK.evmChainId), mono: true },
             ]}

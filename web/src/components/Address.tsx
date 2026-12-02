@@ -56,12 +56,16 @@ export interface HashProps {
   /** Optional link target (e.g. an explorer page). */
   href?: string;
   copy?: boolean;
+  /** Visible text before the value. */
   label?: string;
+  /** What the value is, for the copy button's accessible name when there is no visible label. */
+  name?: string;
 }
 
 /** A hash or other long identifier in mono with middle ellipsis and copy. */
-export function Hash({ value, head = 10, tail = 8, full, href, copy = true, label }: HashProps) {
+export function Hash({ value, head = 10, tail = 8, full, href, copy = true, label, name }: HashProps) {
   const text = full ? value : middleEllipsis(value, head, tail);
+  const what = (label ?? name)?.toLowerCase() ?? "value";
   const body = <span className={["mono", "addr__text", full ? "addr__text--full" : ""].filter(Boolean).join(" ")}>{text}</span>;
   return (
     <span className="addr" title={value}>
@@ -74,7 +78,7 @@ export function Hash({ value, head = 10, tail = 8, full, href, copy = true, labe
       ) : (
         body
       )}
-      {copy && <CopyButton value={value} ariaLabel={`Copy ${label ? label.toLowerCase() : "value"}`} size="sm" />}
+      {copy && <CopyButton value={value} ariaLabel={`Copy ${what}`} size="sm" />}
     </span>
   );
 }

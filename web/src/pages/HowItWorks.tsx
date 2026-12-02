@@ -104,8 +104,10 @@ export default function HowItWorks() {
               the contract enforces.
             </p>
             <p>
-              Folio has no server that can decrypt anything. The storage service holds ciphertext and sealed envelopes; the upload endpoint only checks that
-              each upload is signed by a registered, linked Folio key and writes it under that key's own folder.
+              Folio's storage and its upload endpoint cannot decrypt anything. Storage holds ciphertext and sealed envelopes; the upload endpoint only
+              checks that each upload is signed by a registered, linked Folio key and writes it under that key's own folder. A delivery bot is different: a
+              seller who authorises one also seals their file keys to it, so it can open them and deliver while the seller is away. Sellers who do not want
+              that deliver from their own browser.
             </p>
           </section>
 

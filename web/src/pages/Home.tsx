@@ -13,8 +13,8 @@ const STEPS: Array<{ icon: IconName; title: string; body: string }> = [
   },
   {
     icon: "pen",
-    title: "List with an ML-DSA-87 signature",
-    body: "Your Folio key signs the price, the terms and the content root of the encrypted file. The contract checks the signature with QoreChain's pqcVerify precompile.",
+    title: "Sign and list it",
+    body: "Your Folio key signs the price, the terms and the content root of the encrypted file with ML-DSA-87. The contract checks the signature with QoreChain's pqcVerify precompile.",
   },
   {
     icon: "box",
@@ -204,9 +204,7 @@ export function Home({ stats }: HomeProps) {
             On the QoreChain testnet
           </p>
           <h1 className="hero__title" id="hero-title">
-            Sell a file.
-            <br />
-            Only the buyer can open it.
+            <span className="hero__line">Sell a file.</span> <span className="hero__line">Only the buyer can open it.</span>
           </h1>
           <p className="hero__lede">
             Folio encrypts your file in your browser before it is uploaded. When someone buys it, the key is sealed to them with ML-KEM-1024, and their payment

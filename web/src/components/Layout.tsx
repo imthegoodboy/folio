@@ -51,7 +51,8 @@ function Header() {
         menuButton.current?.focus();
       }
     };
-    const onResize = () => window.innerWidth > 960 && setOpen(false);
+    // Matches the CSS breakpoint where the full navigation comes back (layout.css, 900px).
+    const onResize = () => window.innerWidth > 900 && setOpen(false);
     document.addEventListener("keydown", onKey);
     window.addEventListener("resize", onResize);
     return () => {
@@ -120,8 +121,8 @@ function Footer() {
           <div className="site-footer__about">
             <Logo />
             <p>
-              Sell and share files only the buyer can open. Encrypted in your browser, sealed with ML-KEM-1024, paid through escrow on the QoreChain
-              testnet.
+              Sell and share files only the buyer can open. Encrypted in your browser, sealed with <span className="nowrap">ML-KEM-1024</span>, paid
+              through escrow on the QoreChain testnet.
             </p>
           </div>
           <nav aria-label="Product" className="site-footer__col">

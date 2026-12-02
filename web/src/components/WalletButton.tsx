@@ -177,13 +177,16 @@ export interface ConnectGateProps {
   reason: ReactNode;
   /** Heading. Default "Connect your wallet". */
   title?: ReactNode;
+  /** Heading level of the prompt; 1 when the page has no header of its own. Default 2. */
+  level?: 1 | 2;
   /** Rendered once QoreX is connected. A function receives the owner account. */
   children: ReactNode | ((owner: OwnerAccount) => ReactNode);
 }
 
 /** Renders children only with a connected QoreX account; otherwise explains what to do. */
-export function ConnectGate({ reason, title = "Connect your wallet", children }: ConnectGateProps) {
+export function ConnectGate({ reason, title = "Connect your wallet", level = 2, children }: ConnectGateProps) {
   const { status, owner, connect, error, outdated } = useWallet();
+  const H = `h${level}` as "h2";
   if (status === "connected" && owner) {
     return (
       <>
@@ -203,7 +206,7 @@ export function ConnectGate({ reason, title = "Connect your wallet", children }:
       <span className="gate__icon">
         <Icon name="wallet" size={26} />
       </span>
-      <h2 className="gate__title">{status === "absent" ? "Install QoreX to continue" : title}</h2>
+      <H className="gate__title">{status === "absent" ? "Install QoreX to continue" : title}</H>
       <p className="gate__reason">{reason}</p>
       {status === "detecting" && (
         <p className="gate__status" aria-live="polite">

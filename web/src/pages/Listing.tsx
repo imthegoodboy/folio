@@ -26,9 +26,7 @@ export interface ListingViewProps {
 function ListingSkeleton() {
   return (
     <div className="listing" aria-busy="true">
-      <span className="visually-hidden" role="status">
-        Loading listing
-      </span>
+      <h1 className="visually-hidden">Loading listing</h1>
       <div className="listing__main">
         <Skeleton width="100%" height={360} radius={14} block />
         <div style={{ height: 24 }} />
@@ -46,7 +44,7 @@ function ListingSkeleton() {
 export function ListingView({ state, checkout }: ListingViewProps) {
   usePageTitle(state.status === "ready" ? state.data.title : "Listing");
   if (state.status === "loading") return <ListingSkeleton />;
-  if (state.status === "error") return <ErrorState title="This listing did not load" error={state.error} onRetry={state.retry} />;
+  if (state.status === "error") return <ErrorState level={1} title="This listing did not load" error={state.error} onRetry={state.retry} />;
   const l = state.data;
   const category = CATEGORIES.find((c) => c.value === l.category)?.label;
   return (
@@ -111,9 +109,9 @@ export function ListingView({ state, checkout }: ListingViewProps) {
           <KeyValue
             items={[
               { label: "Listing", value: `#${l.id}`, mono: true },
-              { label: "Content root", value: <Hash value={l.contentRoot} label="Content root" /> },
-              { label: "Key commitment", value: <Hash value={l.keyCommitment} label="Key commitment" /> },
-              { label: "Metadata hash", value: <Hash value={l.metaHash} label="Metadata hash" /> },
+              { label: "Content root", value: <Hash value={l.contentRoot} name="Content root" /> },
+              { label: "Key commitment", value: <Hash value={l.keyCommitment} name="Key commitment" /> },
+              { label: "Metadata hash", value: <Hash value={l.metaHash} name="Metadata hash" /> },
             ]}
           />
         </Card>
@@ -133,11 +131,11 @@ export default function ListingPage() {
         Explore
       </Link>
       {!valid ? (
-        <EmptyState icon="search" title="This is not a listing link" actions={<ButtonLink to="/explore">Explore files</ButtonLink>}>
+        <EmptyState level={1} icon="search" title="This is not a listing link" actions={<ButtonLink to="/explore">Explore files</ButtonLink>}>
           Listing links look like <span className="mono">/l/12</span>. Check that the link was copied in full.
         </EmptyState>
       ) : (
-        <MarketRequired what="this listing">
+        <MarketRequired what="this listing" level={1}>
           <ListingView state={loading()} />
         </MarketRequired>
       )}

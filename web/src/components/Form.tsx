@@ -3,6 +3,7 @@ import {
   forwardRef,
   useContext,
   useId,
+  type AriaAttributes,
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -68,7 +69,15 @@ export function Field({ label, hint, error, optional, required, aside, id, class
   );
 }
 
-function useFieldProps<T extends { id?: string; "aria-describedby"?: string; "aria-invalid"?: boolean | "true" | "false"; required?: boolean }>(props: T) {
+interface FieldWiring {
+  id?: string;
+  "aria-describedby"?: string;
+  "aria-invalid"?: AriaAttributes["aria-invalid"];
+  required?: boolean;
+}
+
+/** Merge the surrounding Field's id, description and invalid state into a control's props. */
+function useFieldProps<T extends FieldWiring>(props: T): T {
   const ctx = useContext(FieldContext);
   if (!ctx) return props;
   return {
@@ -77,7 +86,7 @@ function useFieldProps<T extends { id?: string; "aria-describedby"?: string; "ar
     "aria-describedby": [props["aria-describedby"], ctx.describedBy].filter(Boolean).join(" ") || undefined,
     "aria-invalid": props["aria-invalid"] ?? (ctx.invalid || undefined),
     required: props.required ?? ctx.required,
-  };
+  } as T;
 }
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {

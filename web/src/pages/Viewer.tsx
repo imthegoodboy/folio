@@ -55,9 +55,7 @@ export function ViewerView({ purchase, phase, checks = [], progress, file, error
   if (purchase.status === "loading") {
     return (
       <div className="viewer-page" aria-busy="true">
-        <span className="visually-hidden" role="status">
-          Loading purchase
-        </span>
+        <h1 className="visually-hidden">Loading purchase</h1>
         <div className="viewer-page__main">
           <Skeleton width="60%" height={32} />
           <div style={{ height: 20 }} />
@@ -69,7 +67,7 @@ export function ViewerView({ purchase, phase, checks = [], progress, file, error
       </div>
     );
   }
-  if (purchase.status === "error") return <ErrorState title="This purchase did not load" error={purchase.error} onRetry={purchase.retry} />;
+  if (purchase.status === "error") return <ErrorState level={1} title="This purchase did not load" error={purchase.error} onRetry={purchase.retry} />;
   const p = purchase.data;
   const overall = checks.length ? summarizeChecks(checks) : null;
 
@@ -165,12 +163,12 @@ export default function Viewer() {
         Library
       </Link>
       {!valid ? (
-        <EmptyState icon="search" title="This is not a purchase link" actions={<ButtonLink to="/library">Open your library</ButtonLink>}>
+        <EmptyState level={1} icon="search" title="This is not a purchase link" actions={<ButtonLink to="/library">Open your library</ButtonLink>}>
           Purchase links look like <span className="mono">/view/7</span>.
         </EmptyState>
       ) : (
-        <ConnectGate reason="Files open only for the account that bought them.">
-          <MarketRequired what="this purchase">
+        <ConnectGate level={1} reason="Files open only for the account that bought them.">
+          <MarketRequired what="this purchase" level={1}>
             <ViewerView purchase={loading()} />
           </MarketRequired>
         </ConnectGate>
